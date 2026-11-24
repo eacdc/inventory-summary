@@ -2282,6 +2282,10 @@
       issuedCost += num(r.issuedCost);
     });
 
+    // A job or component is one running total, so its opening is what was drawn before the group's first row.
+    // (MAX(Opening) would be the opening of its last item row.) Date groups span jobs and keep MAX.
+    if (level === 'job' || level === 'component') openingIssued = cumulativeIssued - issuedQty;
+
     // Group Excess/(Short) = MAX(Cumulative Issued) − MAX(Required as per Job)
     const excessShort = cumulativeIssued - requiredQty;
 
