@@ -868,6 +868,14 @@ button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
   padding-left: 48px;
 }
 
+.data-table tr.jobwise-group-row[data-depth="2"] td {
+  background: rgba(30, 41, 59, 0.55);
+}
+
+.data-table tr.jobwise-detail-row[data-depth="3"] td.jobwise-date-cell {
+  padding-left: 66px;
+}
+
 .data-table tr.jobwise-detail-row td {
   font-weight: 400;
   background: var(--panel);

@@ -294,8 +294,8 @@
           <div class="jobwise-group-bar" role="group" aria-label="Jobwise grouping">
             <button type="button" class="jobwise-group-btn active" data-jobwise-group="all">All Rows</button>
             <button type="button" class="jobwise-group-btn" data-jobwise-group="date">Group By Date</button>
-            <button type="button" class="jobwise-group-btn" data-jobwise-group="job">Group By Job</button>
-            <button type="button" class="jobwise-group-btn" data-jobwise-group="date-job">Group By Date &amp; Job</button>
+            <button type="button" class="jobwise-group-btn" data-jobwise-group="job">Group By Job &amp; Component</button>
+            <button type="button" class="jobwise-group-btn" data-jobwise-group="date-job">Group By Date, Job &amp; Component</button>
           </div>
           <div class="table-wrap table-scroll table-scroll-all">
             <table class="data-table jobwise-table">
@@ -306,6 +306,7 @@
                   <th class="sticky-header">Item Group</th>
                   <th class="sticky-header">JobNum</th>
                   <th class="sticky-header">Job Name</th>
+                  <th class="sticky-header">Component</th>
                   <th class="sticky-header">Client</th>
                   <th class="sticky-header">Required as per Job</th>
                   <th class="sticky-header">Issued Qty (In same unit as required)</th>
@@ -322,6 +323,7 @@
                   <th class="sticky-filter"><input type="search" id="filter-jw-itemgroup" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
                   <th class="sticky-filter"><input type="search" id="filter-jw-jobnum" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
                   <th class="sticky-filter"><input type="search" id="filter-jw-jobname" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
+                  <th class="sticky-filter"><input type="search" id="filter-jw-component" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
                   <th class="sticky-filter"><input type="search" id="filter-jw-client" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
                   <th class="sticky-filter"><input type="number" step="any" id="filter-jw-required" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
                   <th class="sticky-filter"><input type="number" step="any" id="filter-jw-issued" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
@@ -335,7 +337,7 @@
               </thead>
               <tbody id="jobwise-body">
                 <tr>
-                  <td colspan="14" class="empty">Load to view jobwise issued (job issue register).</td>
+                  <td colspan="15" class="empty">Load to view jobwise issued (job issue register).</td>
                 </tr>
               </tbody>
             </table>

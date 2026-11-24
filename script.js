@@ -99,6 +99,7 @@
       itemGroup: document.getElementById('filter-jw-itemgroup'),
       jobNum: document.getElementById('filter-jw-jobnum'),
       jobName: document.getElementById('filter-jw-jobname'),
+      component: document.getElementById('filter-jw-component'),
       client: document.getElementById('filter-jw-client'),
       required: document.getElementById('filter-jw-required'),
       issued: document.getElementById('filter-jw-issued'),
@@ -1443,6 +1444,7 @@
         'Item Group',
         'JobNum',
         'Job Name',
+        'Component',
         'Client',
         'Required as per Job',
         'Issued Qty (In same unit as required)',
@@ -1451,7 +1453,9 @@
         'Unit',
         'Excess/(Short)',
         'Var %',
-        'Issued Cost'
+        'Issued Cost',
+        'Job Required',
+        'Job Cumulative Issued'
       ];
       const lines = [header.map(toCsvCell).join(',')];
       rows.forEach((r) => {
@@ -1462,6 +1466,7 @@
             r.itemGroup,
             r.jobNum,
             r.jobName,
+            jobwiseComponentLabel(r),
             r.clientName,
             r.requiredQty,
             r.issuedQty,
@@ -1470,7 +1475,9 @@
             r.unit,
             r.excessShort,
             r.varPct,
-            r.issuedCost
+            r.issuedCost,
+            jobwiseJobFigure(r, 'jobRequiredQty', 'requiredQty'),
+            jobwiseJobFigure(r, 'jobCumulativeIssued', 'cumulativeIssued')
           ]
             .map(toCsvCell)
             .join(',')
@@ -2159,7 +2166,7 @@
     }
   }
 
-  const JOBWISE_COLSPAN = 14;
+  const JOBWISE_COLSPAN = 15;
 
   function fmtDec(v, digits) {
     const d = digits == null ? 3 : digits;
@@ -2183,6 +2190,7 @@
       itemGroup: String(f.itemGroup?.value || '').trim().toLowerCase(),
       jobNum: String(f.jobNum?.value || '').trim().toLowerCase(),
       jobName: String(f.jobName?.value || '').trim().toLowerCase(),
+      component: String(f.component?.value || '').trim().toLowerCase(),
       client: String(f.client?.value || '').trim().toLowerCase(),
       required: f.required?.value ?? '',
       issued: f.issued?.value ?? '',
@@ -2203,6 +2211,7 @@
       textIncludes(r.itemGroup, f.itemGroup) &&
       textIncludes(r.jobNum, f.jobNum) &&
       textIncludes(r.jobName, f.jobName) &&
+      textIncludes(jobwiseComponentLabel(r), f.component) &&
       textIncludes(r.clientName, f.client) &&
       numMinPass(r.requiredQty, f.required) &&
       numMinPass(r.issuedQty, f.issued) &&
@@ -2220,8 +2229,30 @@
     return (currentJobwiseRows || []).filter((r) => jobwiseRowMatches(r, f));
   }
 
-  function sumJobwiseRows(rows) {
+  /** Rows are per component; a job's own figure is the jobXxx field (older API rows only have the plain one). */
+  function jobwiseJobFigure(r, jobField, field) {
+    return r[jobField] != null ? r[jobField] : r[field];
+  }
+
+  function hasJobwiseComponent(r) {
+    return num(r.componentId) > 0;
+  }
+
+  function jobwiseComponentLabel(r) {
+    if (!hasJobwiseComponent(r)) return 'No component';
+    const name = String(r.componentName || '').trim();
+    const no = String(r.componentNo || '').trim();
+    if (name && no) return `${name} — ${no}`;
+    return name || no || `Component ${r.componentId}`;
+  }
+
+  /**
+   * level 'component': the row's own (component) Required / Opening / Cumulative.
+   * Any other level (job, date): the job-level figures, as before components existed.
+   */
+  function sumJobwiseRows(rows, level) {
     const list = rows || [];
+    const useJob = level !== 'component';
     let requiredQty = 0;
     let issuedQty = 0;
     let openingIssued = 0;
@@ -2232,9 +2263,9 @@
     let hasCumulative = false;
 
     list.forEach((r) => {
-      const req = num(r.requiredQty);
-      const open = num(r.openingIssued);
-      const cum = num(r.cumulativeIssued);
+      const req = num(useJob ? jobwiseJobFigure(r, 'jobRequiredQty', 'requiredQty') : r.requiredQty);
+      const open = num(useJob ? jobwiseJobFigure(r, 'jobOpeningIssued', 'openingIssued') : r.openingIssued);
+      const cum = num(useJob ? jobwiseJobFigure(r, 'jobCumulativeIssued', 'cumulativeIssued') : r.cumulativeIssued);
       if (!hasRequired || req > requiredQty) {
         requiredQty = req;
         hasRequired = true;
@@ -2258,8 +2289,8 @@
   }
 
   /** Group Var % from group Excess: Excess / MAX(Required) × 100 */
-  function weightedJobwiseVarPct(rows) {
-    const totals = sumJobwiseRows(rows);
+  function weightedJobwiseVarPct(rows, level) {
+    const totals = sumJobwiseRows(rows, level);
     if (!totals.requiredQty) return null;
     return (totals.excessShort / totals.requiredQty) * 100;
   }
@@ -2289,6 +2320,7 @@
         <td>${escapeHtml(r.itemGroup)}</td>
         <td>${escapeHtml(r.jobNum)}</td>
         <td>${escapeHtml(r.jobName)}</td>
+        <td>${escapeHtml(jobwiseComponentLabel(r))}</td>
         <td>${escapeHtml(r.clientName)}</td>
         <td class="numeric">${fmtDec(r.requiredQty)}</td>
         <td class="numeric">${fmtDec(r.issuedQty)}</td>
@@ -2302,16 +2334,16 @@
     `;
   }
 
-  function renderJobwiseGroupHeader(path, label, rows, depth, mode) {
+  function renderJobwiseGroupHeader(path, label, rows, depth, level) {
     const expanded = expandedJobwiseGroups.has(path);
-    const totals = sumJobwiseRows(rows);
-    const wVar = weightedJobwiseVarPct(rows);
+    const totals = sumJobwiseRows(rows, level);
+    const wVar = weightedJobwiseVarPct(rows, level);
     const varText = wVar == null ? '—' : fmtDec(wVar, 1);
     const hl = jobwiseVarHighlightClass(wVar);
     const hlClass = hl ? ` ${hl}` : '';
     const pad = depth > 0 ? ` style="padding-left:${12 + depth * 18}px"` : '';
     const labelCell = `
-        <td class="jobwise-group-label" colspan="6"${pad}>
+        <td class="jobwise-group-label" colspan="7"${pad}>
           <button type="button" class="toggle-btn toggle-btn-jobwise" data-path="${escapeHtml(path)}" aria-expanded="${expanded}">${expanded ? '−' : '+'}</button>
           <span class="jobwise-group-title">${escapeHtml(label)}</span>
           <span class="jobwise-group-count">${rows.length} row${rows.length === 1 ? '' : 's'}</span>
@@ -2361,6 +2393,37 @@
       }));
   }
 
+  /** Within one job: one group per job card content, by content no; "No component" last. */
+  function groupJobwiseByComponent(rows) {
+    const map = new Map();
+    rows.forEach((r) => {
+      const key = hasJobwiseComponent(r) ? String(r.componentId) : '0';
+      if (!map.has(key)) map.set(key, { key, sortNo: String(r.componentNo || ''), label: jobwiseComponentLabel(r), items: [] });
+      map.get(key).items.push(r);
+    });
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === '0' || b.key === '0') return a.key === '0' ? 1 : -1;
+      return a.sortNo.localeCompare(b.sortNo, undefined, { numeric: true }) || a.label.localeCompare(b.label);
+    });
+  }
+
+  function renderJobwiseJobGroups(rows, parentPath, depth) {
+    let html = '';
+    groupJobwiseByJob(rows).forEach((jobGroup) => {
+      const jobPath = `${parentPath}job||${jobGroup.key}`;
+      html += renderJobwiseGroupHeader(jobPath, jobGroup.label, jobGroup.items, depth, 'job');
+      if (!expandedJobwiseGroups.has(jobPath)) return;
+      groupJobwiseByComponent(jobGroup.items).forEach((compGroup) => {
+        const compPath = `${jobPath}||comp||${compGroup.key}`;
+        html += renderJobwiseGroupHeader(compPath, compGroup.label, compGroup.items, depth + 1, 'component');
+        if (expandedJobwiseGroups.has(compPath)) {
+          html += compGroup.items.map((r) => renderJobwiseDetailRow(r, depth + 2)).join('');
+        }
+      });
+    });
+    return html;
+  }
+
   function setJobwiseGroupMode(mode) {
     const allowed = { all: 1, date: 1, job: 1, 'date-job': 1 };
     jobwiseGroupMode = allowed[mode] ? mode : 'all';
@@ -2399,25 +2462,13 @@
         }
       });
     } else if (mode === 'job') {
-      groupJobwiseByJob(rows).forEach((g) => {
-        const path = `job||${g.key}`;
-        html += renderJobwiseGroupHeader(path, g.label, g.items, 0, 'job');
-        if (expandedJobwiseGroups.has(path)) {
-          html += g.items.map((r) => renderJobwiseDetailRow(r, 1)).join('');
-        }
-      });
+      html = renderJobwiseJobGroups(rows, '', 0);
     } else if (mode === 'date-job') {
       groupJobwiseByDate(rows).forEach((dateGroup) => {
         const datePath = `date||${dateGroup.key}`;
-        html += renderJobwiseGroupHeader(datePath, dateGroup.label, dateGroup.items, 0, 'date-job');
+        html += renderJobwiseGroupHeader(datePath, dateGroup.label, dateGroup.items, 0, 'date');
         if (expandedJobwiseGroups.has(datePath)) {
-          groupJobwiseByJob(dateGroup.items).forEach((jobGroup) => {
-            const jobPath = `${datePath}||job||${jobGroup.key}`;
-            html += renderJobwiseGroupHeader(jobPath, jobGroup.label, jobGroup.items, 1, 'date-job');
-            if (expandedJobwiseGroups.has(jobPath)) {
-              html += jobGroup.items.map((r) => renderJobwiseDetailRow(r, 2)).join('');
-            }
-          });
+          html += renderJobwiseJobGroups(dateGroup.items, `${datePath}||`, 1);
         }
       });
     }
