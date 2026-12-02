@@ -18,6 +18,7 @@
         <div class="tabs">
           <button type="button" id="tab-itemwise" class="tab active">Itemwise</button>
           <button type="button" id="tab-clientwise" class="tab">Clientwise</button>
+          <button type="button" id="tab-client-supplied" class="tab" title="Paper the client sent us (client-owned), from the ERP client stock ledger">Client Stock (Client-owned)</button>
           <button type="button" id="tab-pono-noclient" class="tab">Top 200 PO (No Client)</button>
           <button type="button" id="tab-all-summary" class="tab">All Tab Summary</button>
           <button type="button" id="tab-stock-buffer" class="tab">Stock search (buffer)</button>
@@ -149,6 +150,52 @@
                   <td class="numeric" id="clientwise-total-issue">0</td>
                   <td class="numeric" id="clientwise-total-closing">0</td>
                   <td class="numeric" id="clientwise-total-incoming">0</td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div id="client-supplied-panel" class="hidden">
+          <div class="table-wrap table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="sticky-header" style="width: 54px;">View</th>
+                  <th class="sticky-header">Client / Item</th>
+                  <th class="sticky-header">Opening</th>
+                  <th class="sticky-header">Received from client</th>
+                  <th class="sticky-header">Issued to jobs</th>
+                  <th class="sticky-header">Returned to client</th>
+                  <th class="sticky-header" title="Physical stock verification and other corrections (+ / −)">Adjustment</th>
+                  <th class="sticky-header">Closing</th>
+                </tr>
+                <tr class="filter-row">
+                  <th class="sticky-filter"></th>
+                  <th class="sticky-filter"><input type="search" id="filter-cs-label" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-opening" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-received" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-issued" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-returned" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-adjustment" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                  <th class="sticky-filter"><input type="number" step="1" id="filter-cs-closing" class="filter-input filter-num" placeholder="Min" inputmode="numeric"></th>
+                </tr>
+              </thead>
+              <tbody id="client-supplied-table-body">
+                <tr>
+                  <td colspan="8" class="empty">Load to view client-owned stock movement.</td>
+                </tr>
+              </tbody>
+              <tfoot>
+                <tr class="clientwise-total-row">
+                  <td></td>
+                  <td>Total</td>
+                  <td class="numeric" id="cs-total-opening">0</td>
+                  <td class="numeric" id="cs-total-received">0</td>
+                  <td class="numeric" id="cs-total-issued">0</td>
+                  <td class="numeric" id="cs-total-returned">0</td>
+                  <td class="numeric" id="cs-total-adjustment">0</td>
+                  <td class="numeric" id="cs-total-closing">0</td>
                 </tr>
               </tfoot>
             </table>

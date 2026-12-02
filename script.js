@@ -12,6 +12,10 @@
   const els = {
     tabItemwise: document.getElementById('tab-itemwise'),
     tabClientwise: document.getElementById('tab-clientwise'),
+    tabClientSupplied: document.getElementById('tab-client-supplied'),
+    clientSuppliedPanel: document.getElementById('client-supplied-panel'),
+    clientSuppliedTableBody: document.getElementById('client-supplied-table-body'),
+    filterClientSuppliedLabel: document.getElementById('filter-cs-label'),
     tabPonoNoClient: document.getElementById('tab-pono-noclient'),
     tabAllSummary: document.getElementById('tab-all-summary'),
     tabStockBuffer: document.getElementById('tab-stock-buffer'),
@@ -186,6 +190,7 @@
   function setTab(which) {
     const isItemwise = which === 'itemwise';
     const isClientwise = which === 'clientwise';
+    const isClientSupplied = which === 'client-supplied';
     const isPo = which === 'po-noclient';
     const isAllSummary = which === 'all-summary';
     const isStockBuffer = which === 'stock-buffer';
@@ -195,6 +200,7 @@
 
     if (isItemwise) activeTab = 'itemwise';
     else if (isClientwise) activeTab = 'clientwise';
+    else if (isClientSupplied) activeTab = 'client-supplied';
     else if (isPo) activeTab = 'po-noclient';
     else if (isAllSummary) activeTab = 'all-summary';
     else if (isStockBuffer) activeTab = 'stock-buffer';
@@ -205,6 +211,7 @@
 
     if (els.tabItemwise) els.tabItemwise.classList.toggle('active', isItemwise);
     if (els.tabClientwise) els.tabClientwise.classList.toggle('active', isClientwise);
+    if (els.tabClientSupplied) els.tabClientSupplied.classList.toggle('active', isClientSupplied);
     if (els.tabPonoNoClient) els.tabPonoNoClient.classList.toggle('active', isPo);
     if (els.tabAllSummary) els.tabAllSummary.classList.toggle('active', isAllSummary);
     if (els.tabStockBuffer) els.tabStockBuffer.classList.toggle('active', isStockBuffer);
@@ -214,6 +221,7 @@
 
     if (els.itemwisePanel) els.itemwisePanel.classList.toggle('hidden', !isItemwise);
     if (els.clientwisePanel) els.clientwisePanel.classList.toggle('hidden', !isClientwise);
+    if (els.clientSuppliedPanel) els.clientSuppliedPanel.classList.toggle('hidden', !isClientSupplied);
     if (els.poPanel) els.poPanel.classList.toggle('hidden', !isPo);
     if (els.allSummaryPanel) els.allSummaryPanel.classList.toggle('hidden', !isAllSummary);
     if (els.stockBufferPanel) els.stockBufferPanel.classList.toggle('hidden', !isStockBuffer);
@@ -223,7 +231,7 @@
 
     if (els.btnLoad) els.btnLoad.classList.toggle('hidden', isStockBuffer);
 
-    toggleDateFilters(isItemwise || isClientwise || isPo || isCategorywise || isJobwise || isDailyClosing);
+    toggleDateFilters(isItemwise || isClientwise || isClientSupplied || isPo || isCategorywise || isJobwise || isDailyClosing);
     updateAllSummaryPresetToolbar();
   }
 
@@ -1307,6 +1315,11 @@
       return;
     }
 
+    if (activeTab === 'client-supplied') {
+      exportClientSuppliedToCsv(db, dateStr);
+      return;
+    }
+
     if (activeTab === 'po-noclient') {
       const f = getPoFilterState();
       const visible = (currentPoRows || []).filter((r) => poRowMatches(r, f));
@@ -1656,6 +1669,190 @@
       g.items.sort((a, b) => num(b.closingStockKg) - num(a.closingStockKg));
     });
     return grouped;
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Client Stock (Client-owned) tab — paper the client sent us.
+     Source: GET /inventory-summary/client-supplied (ERP ClientTransaction* tables).
+     Closing = Opening + Received − Issued − Returned + Adjustment.
+     One column list drives filters, totals, rows and export.
+  ───────────────────────────────────────────────────────────── */
+  const CLIENT_SUPPLIED_COLS = [
+    { key: 'openingStockKg', id: 'opening', label: 'Opening (KG)' },
+    { key: 'receivedKg', id: 'received', label: 'Received from client (KG)' },
+    { key: 'issuedKg', id: 'issued', label: 'Issued to jobs (KG)' },
+    { key: 'returnedKg', id: 'returned', label: 'Returned to client (KG)' },
+    { key: 'adjustmentKg', id: 'adjustment', label: 'Adjustment (KG)' },
+    { key: 'closingStockKg', id: 'closing', label: 'Closing (KG)' }
+  ];
+  let currentClientSuppliedRows = [];
+  const expandedClientSuppliedGroups = new Set();
+
+  function sumClientSupplied(items) {
+    const t = {};
+    CLIENT_SUPPLIED_COLS.forEach((c) => {
+      t[c.key] = items.reduce((acc, r) => acc + num(r[c.key]), 0);
+    });
+    return t;
+  }
+
+  function getClientSuppliedFilterState() {
+    const f = { label: String(els.filterClientSuppliedLabel?.value || '').trim().toLowerCase() };
+    CLIENT_SUPPLIED_COLS.forEach((c) => {
+      f[c.key] = document.getElementById(`filter-cs-${c.id}`)?.value ?? '';
+    });
+    return f;
+  }
+
+  function clientSuppliedNumsPass(values, f) {
+    return CLIENT_SUPPLIED_COLS.every((c) => numMinPass(values[c.key], f[c.key]));
+  }
+
+  function clientSuppliedItemMatches(r, g, f) {
+    const q = f.label;
+    if (q && !g.key.toLowerCase().includes(q) && !String(r.itemName || '').toLowerCase().includes(q)) {
+      return false;
+    }
+    return clientSuppliedNumsPass(r, f);
+  }
+
+  /** Client groups (sorted by closing desc) with the items and totals that pass the current filters. */
+  function getVisibleClientSuppliedGroups(rows) {
+    const f = getClientSuppliedFilterState();
+    const map = new Map();
+    rows.forEach((r) => {
+      const key = String(r.clientName || 'Unknown Client');
+      if (!map.has(key)) map.set(key, { key, items: [] });
+      map.get(key).items.push(r);
+    });
+    const out = [];
+    map.forEach((g) => {
+      const items = g.items
+        .filter((r) => clientSuppliedItemMatches(r, g, f))
+        .sort((a, b) => num(b.closingStockKg) - num(a.closingStockKg));
+      if (!items.length) return;
+      const totals = sumClientSupplied(items);
+      if (!clientSuppliedNumsPass(totals, f)) return;
+      out.push({ key: g.key, items, totals });
+    });
+    out.sort((a, b) => num(b.totals.closingStockKg) - num(a.totals.closingStockKg) || a.key.localeCompare(b.key));
+    return out;
+  }
+
+  function setClientSuppliedTotals(totals) {
+    CLIENT_SUPPLIED_COLS.forEach((c) => {
+      const el = document.getElementById(`cs-total-${c.id}`);
+      if (el) el.textContent = fmt(totals ? totals[c.key] : 0);
+    });
+  }
+
+  function clientSuppliedCells(values) {
+    return CLIENT_SUPPLIED_COLS.map((c) => `<td class="numeric">${fmt(values[c.key])}</td>`).join('');
+  }
+
+  function renderClientSuppliedTable(rows) {
+    const body = els.clientSuppliedTableBody;
+    if (!body) return;
+    const colspan = CLIENT_SUPPLIED_COLS.length + 2;
+    if (!rows.length) {
+      body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No records found.</td></tr>`;
+      setClientSuppliedTotals(null);
+      return;
+    }
+    const groups = getVisibleClientSuppliedGroups(rows);
+    if (!groups.length) {
+      body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No rows match filters.</td></tr>`;
+      setClientSuppliedTotals(null);
+      return;
+    }
+    let html = '';
+    groups.forEach((g) => {
+      const expanded = expandedClientSuppliedGroups.has(g.key);
+      html += `
+        <tr class="group-row">
+          <td><button type="button" class="toggle-btn-client-supplied" data-client="${escapeHtml(g.key)}">${expanded ? '−' : '+'}</button></td>
+          <td>${escapeHtml(g.key)}</td>
+          ${clientSuppliedCells(g.totals)}
+        </tr>
+      `;
+      if (expanded) {
+        g.items.forEach((r) => {
+          html += `
+            <tr>
+              <td></td>
+              <td>${escapeHtml(r.itemName || '')}</td>
+              ${clientSuppliedCells(r)}
+            </tr>
+          `;
+        });
+      }
+    });
+    body.innerHTML = html;
+    setClientSuppliedTotals(sumClientSupplied(groups.flatMap((g) => g.items)));
+
+    body.querySelectorAll('.toggle-btn-client-supplied').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = String(btn.dataset.client || '');
+        if (!key) return;
+        if (expandedClientSuppliedGroups.has(key)) expandedClientSuppliedGroups.delete(key);
+        else expandedClientSuppliedGroups.add(key);
+        renderClientSuppliedTable(currentClientSuppliedRows);
+      });
+    });
+  }
+
+  function exportClientSuppliedToCsv(db, dateStr) {
+    const groups = getVisibleClientSuppliedGroups(currentClientSuppliedRows);
+    const rows = groups.flatMap((g) => g.items.map((r) => ({ clientName: g.key, r })));
+    if (!rows.length) {
+      setStatus('No rows to export.', true);
+      return;
+    }
+    const header = ['Client', 'Item Name', ...CLIENT_SUPPLIED_COLS.map((c) => c.label)];
+    const lines = [header.map(toCsvCell).join(',')];
+    rows.forEach(({ clientName, r }) => {
+      lines.push([clientName, r.itemName || '', ...CLIENT_SUPPLIED_COLS.map((c) => r[c.key])].map(toCsvCell).join(','));
+    });
+    downloadCsvFile(`inventory-client-owned-${db}-${dateStr}.csv`, lines.join('\r\n'));
+    setStatus(`Exported ${rows.length} row(s) (client-owned stock).`);
+  }
+
+  async function loadClientSupplied() {
+    const fromDate = String(els.fromDate.value || '').trim();
+    const toDate = String(els.toDate.value || '').trim();
+    if (!fromDate || !toDate) {
+      setStatus('Please select both from and to date.', true);
+      return;
+    }
+    if (fromDate > toDate) {
+      setStatus('From date cannot be after to date.', true);
+      return;
+    }
+
+    setStatus('Loading...');
+    els.btnLoad.disabled = true;
+    try {
+      const url = new URL(`${API_BASE}/inventory-summary/client-supplied`);
+      url.searchParams.set('database', els.database.value || 'KOL');
+      url.searchParams.set('fromDate', fromDate);
+      url.searchParams.set('toDate', toDate);
+      url.searchParams.set('companyId', '2');
+
+      const res = await fetch(url.toString(), { method: 'GET', headers: { Accept: 'application/json' } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== true) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      currentClientSuppliedRows = Array.isArray(data.records) ? data.records : [];
+      renderClientSuppliedTable(currentClientSuppliedRows);
+      setStatus(`Loaded ${currentClientSuppliedRows.length} client-owned item row(s).`);
+    } catch (e) {
+      currentClientSuppliedRows = [];
+      renderClientSuppliedTable(currentClientSuppliedRows);
+      setStatus(e.message || 'Failed to load client-owned stock movement.', true);
+    } finally {
+      els.btnLoad.disabled = false;
+    }
   }
 
   const CATEGORYWISE_UNTAGGED = 'Untagged';
@@ -2959,6 +3156,19 @@
     setTab('clientwise');
     loadClientwise();
   });
+  if (els.tabClientSupplied) {
+    els.tabClientSupplied.addEventListener('click', () => {
+      setTab('client-supplied');
+      loadClientSupplied();
+    });
+  }
+  if (els.clientSuppliedPanel) {
+    els.clientSuppliedPanel.querySelectorAll('.filter-row input').forEach((el) => {
+      el.addEventListener('input', () => {
+        if (activeTab === 'client-supplied') renderClientSuppliedTable(currentClientSuppliedRows);
+      });
+    });
+  }
   if (els.tabPonoNoClient) {
     els.tabPonoNoClient.addEventListener('click', () => {
       setTab('po-noclient');
@@ -3025,6 +3235,7 @@
   }
   els.btnLoad.addEventListener('click', () => {
     if (activeTab === 'clientwise') return loadClientwise();
+    if (activeTab === 'client-supplied') return loadClientSupplied();
     if (activeTab === 'po-noclient') return loadPoNoClientTop200();
     if (activeTab === 'all-summary') return loadAllTabSummary();
     if (activeTab === 'categorywise') return loadCategorywiseIssued();
