@@ -16,6 +16,16 @@
     clientSuppliedPanel: document.getElementById('client-supplied-panel'),
     clientSuppliedTableBody: document.getElementById('client-supplied-table-body'),
     filterClientSuppliedLabel: document.getElementById('filter-cs-label'),
+    tabClientMonthly: document.getElementById('tab-client-monthly'),
+    clientMonthlyPanel: document.getElementById('client-monthly-panel'),
+    cmStockType: document.getElementById('cm-stock-type'),
+    cmFromMonth: document.getElementById('cm-from-month'),
+    cmToMonth: document.getElementById('cm-to-month'),
+    cmSalesPerson: document.getElementById('cm-sales-person'),
+    cmSearch: document.getElementById('cm-search'),
+    cmHead: document.getElementById('cm-head'),
+    cmBody: document.getElementById('cm-body'),
+    cmFoot: document.getElementById('cm-foot'),
     tabPonoNoClient: document.getElementById('tab-pono-noclient'),
     tabAllSummary: document.getElementById('tab-all-summary'),
     tabStockBuffer: document.getElementById('tab-stock-buffer'),
@@ -191,6 +201,7 @@
     const isItemwise = which === 'itemwise';
     const isClientwise = which === 'clientwise';
     const isClientSupplied = which === 'client-supplied';
+    const isClientMonthly = which === 'client-monthly';
     const isPo = which === 'po-noclient';
     const isAllSummary = which === 'all-summary';
     const isStockBuffer = which === 'stock-buffer';
@@ -201,6 +212,7 @@
     if (isItemwise) activeTab = 'itemwise';
     else if (isClientwise) activeTab = 'clientwise';
     else if (isClientSupplied) activeTab = 'client-supplied';
+    else if (isClientMonthly) activeTab = 'client-monthly';
     else if (isPo) activeTab = 'po-noclient';
     else if (isAllSummary) activeTab = 'all-summary';
     else if (isStockBuffer) activeTab = 'stock-buffer';
@@ -212,6 +224,7 @@
     if (els.tabItemwise) els.tabItemwise.classList.toggle('active', isItemwise);
     if (els.tabClientwise) els.tabClientwise.classList.toggle('active', isClientwise);
     if (els.tabClientSupplied) els.tabClientSupplied.classList.toggle('active', isClientSupplied);
+    if (els.tabClientMonthly) els.tabClientMonthly.classList.toggle('active', isClientMonthly);
     if (els.tabPonoNoClient) els.tabPonoNoClient.classList.toggle('active', isPo);
     if (els.tabAllSummary) els.tabAllSummary.classList.toggle('active', isAllSummary);
     if (els.tabStockBuffer) els.tabStockBuffer.classList.toggle('active', isStockBuffer);
@@ -222,6 +235,7 @@
     if (els.itemwisePanel) els.itemwisePanel.classList.toggle('hidden', !isItemwise);
     if (els.clientwisePanel) els.clientwisePanel.classList.toggle('hidden', !isClientwise);
     if (els.clientSuppliedPanel) els.clientSuppliedPanel.classList.toggle('hidden', !isClientSupplied);
+    if (els.clientMonthlyPanel) els.clientMonthlyPanel.classList.toggle('hidden', !isClientMonthly);
     if (els.poPanel) els.poPanel.classList.toggle('hidden', !isPo);
     if (els.allSummaryPanel) els.allSummaryPanel.classList.toggle('hidden', !isAllSummary);
     if (els.stockBufferPanel) els.stockBufferPanel.classList.toggle('hidden', !isStockBuffer);
@@ -1320,6 +1334,11 @@
       return;
     }
 
+    if (activeTab === 'client-monthly') {
+      exportClientMonthlyToCsv(db);
+      return;
+    }
+
     if (activeTab === 'po-noclient') {
       const f = getPoFilterState();
       const visible = (currentPoRows || []).filter((r) => poRowMatches(r, f));
@@ -1850,6 +1869,308 @@
       currentClientSuppliedRows = [];
       renderClientSuppliedTable(currentClientSuppliedRows);
       setStatus(e.message || 'Failed to load client-owned stock movement.', true);
+    } finally {
+      els.btnLoad.disabled = false;
+    }
+  }
+
+  /* ─────────────────────────────────────────────────────────────
+     Client Monthly tab — client-wise stock month by month (max 6),
+     grouped Sales person → Client → Item.
+     Source: GET /inventory-summary/client-monthly (long format: one row
+     per month × client × item). Stock type CDC = CDC-bought tagged to
+     client, CLIENT = client-owned. Sales person = latest sales order.
+  ───────────────────────────────────────────────────────────── */
+  const CM_MAX_MONTHS = 6;
+  const CM_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const CM_COLS = [
+    { key: 'o', label: 'Opening' },
+    { key: 'i', label: 'In' },
+    { key: 'x', label: 'Out' },
+    { key: 'c', label: 'Closing' }
+  ];
+  let currentClientMonthlyRows = [];
+  let cmMonths = []; // ['2026-07', ...]
+  let cmLoadedType = 'CDC';
+  const collapsedCmReps = new Set();
+  const expandedCmClients = new Set();
+
+  function cmMonthLabel(key) {
+    const [y, m] = String(key).split('-').map(Number);
+    return `${CM_MONTH_NAMES[m - 1] || key} ${y}`;
+  }
+
+  function cmMonthIndex(key) {
+    const m = /^(\d{4})-(\d{2})$/.exec(String(key || ''));
+    return m ? Number(m[1]) * 12 + Number(m[2]) - 1 : NaN;
+  }
+
+  function cmMonthKey(index) {
+    const y = Math.floor(index / 12);
+    const m = (index % 12) + 1;
+    return `${y}-${String(m).padStart(2, '0')}`;
+  }
+
+  function setDefaultClientMonthlyMonths() {
+    if (!els.cmFromMonth || !els.cmToMonth) return;
+    const now = new Date();
+    const toIdx = now.getFullYear() * 12 + now.getMonth();
+    els.cmToMonth.value = cmMonthKey(toIdx);
+    els.cmFromMonth.value = cmMonthKey(toIdx - (CM_MAX_MONTHS - 1));
+  }
+
+  function cmEmptyVals() {
+    const v = {};
+    cmMonths.forEach((m) => { v[m] = { o: 0, i: 0, x: 0, c: 0 }; });
+    return v;
+  }
+
+  function cmAddVals(target, src) {
+    cmMonths.forEach((m) => {
+      const t = target[m];
+      const s = src[m];
+      if (!t || !s) return;
+      t.o += s.o; t.i += s.i; t.x += s.x; t.c += s.c;
+    });
+  }
+
+  function cmLastClosing(vals) {
+    const last = cmMonths[cmMonths.length - 1];
+    return last && vals[last] ? vals[last].c : 0;
+  }
+
+  /** Build Sales person → Client → Item tree from the long-format rows. */
+  function buildClientMonthlyTree(rows) {
+    const reps = new Map();
+    rows.forEach((r) => {
+      const repName = String(r.salesPerson || 'Unassigned');
+      if (!reps.has(repName)) reps.set(repName, { name: repName, clients: new Map() });
+      const rep = reps.get(repName);
+      const clientKey = `${r.clientId ?? ''}|${r.clientName || ''}`;
+      if (!rep.clients.has(clientKey)) {
+        rep.clients.set(clientKey, { key: clientKey, name: String(r.clientName || 'Unknown client'), items: new Map() });
+      }
+      const client = rep.clients.get(clientKey);
+      const itemKey = String(r.itemId ?? r.itemName ?? '');
+      if (!client.items.has(itemKey)) {
+        client.items.set(itemKey, { key: itemKey, name: String(r.itemName || ''), vals: cmEmptyVals() });
+      }
+      const v = client.items.get(itemKey).vals[r.month];
+      if (!v) return;
+      v.o += num(r.openingKg);
+      v.i += num(r.inKg);
+      v.x += num(r.outKg);
+      v.c += num(r.closingKg);
+    });
+    return reps;
+  }
+
+  /** Apply sales person + text filters; returns sorted reps with totals. */
+  function getVisibleClientMonthly() {
+    const repFilter = String(els.cmSalesPerson?.value || '');
+    const q = String(els.cmSearch?.value || '').trim().toLowerCase();
+    const tree = buildClientMonthlyTree(currentClientMonthlyRows);
+    const out = [];
+    tree.forEach((rep) => {
+      if (repFilter && rep.name !== repFilter) return;
+      const clients = [];
+      rep.clients.forEach((c) => {
+        const clientHit = !q || c.name.toLowerCase().includes(q);
+        const items = Array.from(c.items.values())
+          .filter((it) => clientHit || it.name.toLowerCase().includes(q))
+          .sort((a, b) => cmLastClosing(b.vals) - cmLastClosing(a.vals) || a.name.localeCompare(b.name));
+        if (!items.length) return;
+        const vals = cmEmptyVals();
+        items.forEach((it) => cmAddVals(vals, it.vals));
+        clients.push({ key: c.key, name: c.name, items, vals });
+      });
+      if (!clients.length) return;
+      clients.sort((a, b) => cmLastClosing(b.vals) - cmLastClosing(a.vals) || a.name.localeCompare(b.name));
+      const vals = cmEmptyVals();
+      clients.forEach((c) => cmAddVals(vals, c.vals));
+      out.push({ name: rep.name, clients, vals });
+    });
+    out.sort((a, b) => {
+      if (a.name === 'Unassigned') return 1;
+      if (b.name === 'Unassigned') return -1;
+      return a.name.localeCompare(b.name);
+    });
+    return out;
+  }
+
+  function cmCells(vals) {
+    return cmMonths
+      .map((m) => CM_COLS.map((col, idx) => {
+        const cls = idx === 0 ? 'numeric cm-month-start' : 'numeric';
+        return `<td class="${cls}">${fmt(vals[m] ? vals[m][col.key] : 0)}</td>`;
+      }).join(''))
+      .join('');
+  }
+
+  function renderClientMonthlyHead() {
+    if (!els.cmHead) return;
+    const top = cmMonths
+      .map((m) => `<th class="sticky-header cm-month-head cm-month-start" colspan="${CM_COLS.length}">${escapeHtml(cmMonthLabel(m))}</th>`)
+      .join('');
+    const sub = cmMonths
+      .map(() => CM_COLS.map((col, idx) => `<th class="cm-sub-head${idx === 0 ? ' cm-month-start' : ''}">${col.label}</th>`).join(''))
+      .join('');
+    els.cmHead.innerHTML = `
+      <tr>
+        <th class="sticky-header cm-label-col" rowspan="2">Sales person / Client / Item</th>
+        ${top}
+      </tr>
+      <tr>${sub}</tr>
+    `;
+  }
+
+  function refreshClientMonthlySalesPersonOptions() {
+    const sel = els.cmSalesPerson;
+    if (!sel) return;
+    const prev = sel.value;
+    const names = Array.from(new Set(currentClientMonthlyRows.map((r) => String(r.salesPerson || 'Unassigned'))))
+      .sort((a, b) => (a === 'Unassigned') - (b === 'Unassigned') || a.localeCompare(b));
+    sel.innerHTML = '<option value="">All sales persons</option>' +
+      names.map((n) => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('');
+    sel.value = names.includes(prev) ? prev : '';
+  }
+
+  function renderClientMonthly() {
+    const body = els.cmBody;
+    if (!body) return;
+    const colspan = 1 + cmMonths.length * CM_COLS.length;
+    if (els.cmFoot) els.cmFoot.innerHTML = '';
+    if (!currentClientMonthlyRows.length) {
+      body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No records found.</td></tr>`;
+      return;
+    }
+    const reps = getVisibleClientMonthly();
+    if (!reps.length) {
+      body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No rows match filters.</td></tr>`;
+      return;
+    }
+    const forceOpen = Boolean(String(els.cmSearch?.value || '').trim());
+    let html = '';
+    reps.forEach((rep) => {
+      const repOpen = forceOpen || !collapsedCmReps.has(rep.name);
+      html += `
+        <tr class="group-row cm-rep-row">
+          <td class="cm-label-col"><button type="button" class="toggle-btn cm-toggle" data-level="rep" data-key="${escapeHtml(rep.name)}">${repOpen ? '−' : '+'}</button>
+            ${escapeHtml(rep.name)} <span class="cm-count">(${rep.clients.length})</span></td>
+          ${cmCells(rep.vals)}
+        </tr>`;
+      if (!repOpen) return;
+      rep.clients.forEach((c) => {
+        const clientKey = `${rep.name}::${c.key}`;
+        const clientOpen = expandedCmClients.has(clientKey);
+        html += `
+          <tr class="cm-client-row">
+            <td class="cm-label-col cm-indent-1"><button type="button" class="toggle-btn cm-toggle" data-level="client" data-key="${escapeHtml(clientKey)}">${clientOpen ? '−' : '+'}</button>
+              ${escapeHtml(c.name)}</td>
+            ${cmCells(c.vals)}
+          </tr>`;
+        if (!clientOpen) return;
+        c.items.forEach((it) => {
+          html += `
+            <tr class="cm-item-row">
+              <td class="cm-label-col cm-indent-2">${escapeHtml(it.name)}</td>
+              ${cmCells(it.vals)}
+            </tr>`;
+        });
+      });
+    });
+    body.innerHTML = html;
+
+    const total = cmEmptyVals();
+    reps.forEach((r) => cmAddVals(total, r.vals));
+    if (els.cmFoot) {
+      els.cmFoot.innerHTML = `<tr class="clientwise-total-row cm-total-row"><td class="cm-label-col">Total</td>${cmCells(total)}</tr>`;
+    }
+  }
+
+  function exportClientMonthlyToCsv(db) {
+    const reps = getVisibleClientMonthly();
+    if (!reps.length) {
+      setStatus('No rows to export.', true);
+      return;
+    }
+    const valueCells = (vals) => cmMonths.flatMap((m) => CM_COLS.map((col) => Math.round((vals[m] ? vals[m][col.key] : 0) * 100) / 100));
+    const head1 = ['Sales Person', 'Client', 'Item', 'Level'];
+    const head2 = ['', '', '', ''];
+    cmMonths.forEach((m) => {
+      CM_COLS.forEach((col, idx) => {
+        head1.push(idx === 0 ? cmMonthLabel(m) : '');
+        head2.push(`${col.label} (KG)`);
+      });
+    });
+    const lines = [head1.map(toCsvCell).join(','), head2.map(toCsvCell).join(',')];
+    let count = 0;
+    reps.forEach((rep) => {
+      rep.clients.forEach((c) => {
+        lines.push([rep.name, c.name, '', 'Client', ...valueCells(c.vals)].map(toCsvCell).join(','));
+        c.items.forEach((it) => {
+          lines.push([rep.name, c.name, it.name, 'Item', ...valueCells(it.vals)].map(toCsvCell).join(','));
+          count += 1;
+        });
+      });
+    });
+    const total = cmEmptyVals();
+    reps.forEach((r) => cmAddVals(total, r.vals));
+    lines.push(['Total', '', '', 'Total', ...valueCells(total)].map(toCsvCell).join(','));
+    const typeTag = cmLoadedType === 'CLIENT' ? 'client-owned' : 'cdc-bought';
+    const range = cmMonths.length ? `${cmMonths[0]}-to-${cmMonths[cmMonths.length - 1]}` : '';
+    downloadCsvFile(`inventory-client-monthly-${typeTag}-${db}-${range}.csv`, lines.join('\r\n'));
+    setStatus(`Exported ${count} item row(s) across ${reps.reduce((a, r) => a + r.clients.length, 0)} client(s).`);
+  }
+
+  async function loadClientMonthly() {
+    const fromMonth = String(els.cmFromMonth?.value || '').trim();
+    const toMonth = String(els.cmToMonth?.value || '').trim();
+    const fromIdx = cmMonthIndex(fromMonth);
+    const toIdx = cmMonthIndex(toMonth);
+    if (!Number.isFinite(fromIdx) || !Number.isFinite(toIdx)) {
+      setStatus('Please pick both From month and To month.', true);
+      return;
+    }
+    if (fromIdx > toIdx) {
+      setStatus('From month cannot be after To month.', true);
+      return;
+    }
+    if (toIdx - fromIdx + 1 > CM_MAX_MONTHS) {
+      setStatus(`Maximum ${CM_MAX_MONTHS} months can be selected.`, true);
+      return;
+    }
+    const stockType = String(els.cmStockType?.value || 'CDC');
+
+    setStatus('Loading...');
+    els.btnLoad.disabled = true;
+    try {
+      const url = new URL(`${API_BASE}/inventory-summary/client-monthly`);
+      url.searchParams.set('database', els.database.value || 'KOL');
+      url.searchParams.set('fromMonth', fromMonth);
+      url.searchParams.set('toMonth', toMonth);
+      url.searchParams.set('stockType', stockType);
+      url.searchParams.set('companyId', '2');
+
+      const res = await fetch(url.toString(), { method: 'GET', headers: { Accept: 'application/json' } });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.status !== true) {
+        throw new Error(data.error || `Request failed (${res.status})`);
+      }
+      cmMonths = [];
+      for (let k = fromIdx; k <= toIdx; k += 1) cmMonths.push(cmMonthKey(k));
+      cmLoadedType = stockType;
+      currentClientMonthlyRows = Array.isArray(data.records) ? data.records : [];
+      renderClientMonthlyHead();
+      refreshClientMonthlySalesPersonOptions();
+      renderClientMonthly();
+      const clients = new Set(currentClientMonthlyRows.map((r) => `${r.clientId}|${r.clientName}`)).size;
+      const typeText = stockType === 'CLIENT' ? 'client-owned' : 'CDC-bought';
+      setStatus(`Loaded ${typeText} stock for ${clients} client(s), ${cmMonthLabel(cmMonths[0])} to ${cmMonthLabel(cmMonths[cmMonths.length - 1])}.`);
+    } catch (e) {
+      currentClientMonthlyRows = [];
+      renderClientMonthly();
+      setStatus(e.message || 'Failed to load client monthly stock.', true);
     } finally {
       els.btnLoad.disabled = false;
     }
@@ -3169,6 +3490,34 @@
       });
     });
   }
+  if (els.tabClientMonthly) {
+    els.tabClientMonthly.addEventListener('click', () => {
+      setTab('client-monthly');
+      if (!currentClientMonthlyRows.length) loadClientMonthly();
+    });
+  }
+  [els.cmSalesPerson, els.cmSearch].forEach((el) => {
+    if (!el) return;
+    el.addEventListener('input', () => {
+      if (activeTab === 'client-monthly') renderClientMonthly();
+    });
+  });
+  if (els.cmStockType) {
+    els.cmStockType.addEventListener('change', () => {
+      if (activeTab === 'client-monthly') loadClientMonthly();
+    });
+  }
+  if (els.cmBody) {
+    els.cmBody.addEventListener('click', (e) => {
+      const btn = e.target.closest('.cm-toggle');
+      if (!btn) return;
+      const key = String(btn.dataset.key || '');
+      const set = btn.dataset.level === 'rep' ? collapsedCmReps : expandedCmClients;
+      if (set.has(key)) set.delete(key);
+      else set.add(key);
+      renderClientMonthly();
+    });
+  }
   if (els.tabPonoNoClient) {
     els.tabPonoNoClient.addEventListener('click', () => {
       setTab('po-noclient');
@@ -3236,6 +3585,7 @@
   els.btnLoad.addEventListener('click', () => {
     if (activeTab === 'clientwise') return loadClientwise();
     if (activeTab === 'client-supplied') return loadClientSupplied();
+    if (activeTab === 'client-monthly') return loadClientMonthly();
     if (activeTab === 'po-noclient') return loadPoNoClientTop200();
     if (activeTab === 'all-summary') return loadAllTabSummary();
     if (activeTab === 'categorywise') return loadCategorywiseIssued();
@@ -3324,6 +3674,7 @@
   }
 
   setDefaultDates();
+  setDefaultClientMonthlyMonths();
   bindFilterInputs();
 
   if (els.allSummaryPanel) {

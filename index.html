@@ -19,6 +19,7 @@
           <button type="button" id="tab-itemwise" class="tab active">Itemwise</button>
           <button type="button" id="tab-clientwise" class="tab">Clientwise</button>
           <button type="button" id="tab-client-supplied" class="tab" title="Paper the client sent us (client-owned), from the ERP client stock ledger">Client Stock (Client-owned)</button>
+          <button type="button" id="tab-client-monthly" class="tab" title="Client-wise stock month by month (up to 6 months), grouped by sales person">Client Monthly</button>
           <button type="button" id="tab-pono-noclient" class="tab">Top 200 PO (No Client)</button>
           <button type="button" id="tab-all-summary" class="tab">All Tab Summary</button>
           <button type="button" id="tab-stock-buffer" class="tab">Stock search (buffer)</button>
@@ -198,6 +199,52 @@
                   <td class="numeric" id="cs-total-closing">0</td>
                 </tr>
               </tfoot>
+            </table>
+          </div>
+        </div>
+
+        <div id="client-monthly-panel" class="hidden">
+          <div class="cm-toolbar">
+            <label>
+              Stock type
+              <select id="cm-stock-type">
+                <option value="CDC">CDC-bought (tagged to client)</option>
+                <option value="CLIENT">Client-owned (client sent us)</option>
+              </select>
+            </label>
+            <label>
+              From month
+              <input id="cm-from-month" type="month">
+            </label>
+            <label>
+              To month
+              <input id="cm-to-month" type="month">
+            </label>
+            <label>
+              Sales person
+              <select id="cm-sales-person">
+                <option value="">All sales persons</option>
+              </select>
+            </label>
+            <label>
+              Client / item
+              <input id="cm-search" type="search" class="filter-input filter-text" placeholder="Filter…" autocomplete="off">
+            </label>
+            <span class="cm-hint">Max 6 months · KG · click + to open</span>
+          </div>
+          <div class="table-wrap table-scroll-all cm-scroll">
+            <table class="data-table client-monthly-table">
+              <thead id="cm-head">
+                <tr>
+                  <th class="sticky-header cm-label-col">Sales person / Client / Item</th>
+                </tr>
+              </thead>
+              <tbody id="cm-body">
+                <tr>
+                  <td class="empty">Pick the months and click Load Summary.</td>
+                </tr>
+              </tbody>
+              <tfoot id="cm-foot"></tfoot>
             </table>
           </div>
         </div>

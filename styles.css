@@ -977,3 +977,69 @@ button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
 .daily-closing-table th .filter-input { width: 100%; min-width: 0; }
 .daily-closing-table .dc-up { color: #4ade80; }
 .daily-closing-table .dc-down { color: #f87171; }
+
+/* ── Client Monthly tab ───────────────────────────────────────── */
+.cm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 10px;
+}
+.cm-toolbar label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cm-toolbar #cm-search { width: 220px; height: 34px; }
+.cm-hint { color: var(--muted); font-size: 12px; padding-bottom: 8px; }
+
+.cm-scroll { height: min(72vh, 760px); }
+
+.client-monthly-table { min-width: max-content; }
+.client-monthly-table th,
+.client-monthly-table td { white-space: nowrap; word-break: normal; }
+
+/* Two header rows: month names, then Opening / In / Out / Closing */
+.client-monthly-table thead tr:nth-child(2) th.cm-sub-head {
+  position: sticky;
+  top: 28px;
+  z-index: 3;
+  background: #1e3a5f;
+  font-weight: 600;
+  box-shadow: 0 1px 0 var(--border);
+}
+.client-monthly-table .cm-month-head { color: #f8fafc; font-weight: 700; }
+.client-monthly-table .cm-month-start { border-left: 2px solid var(--border); }
+
+/* Frozen first column */
+.client-monthly-table .cm-label-col {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  text-align: left;
+  min-width: 280px;
+  max-width: 360px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 1px 0 0 var(--border);
+}
+.client-monthly-table thead th.cm-label-col { z-index: 6; }
+.client-monthly-table tr.group-row td.cm-label-col { background: #2a3648; }
+.client-monthly-table .cm-indent-1 { padding-left: 26px; }
+.client-monthly-table .cm-indent-2 { padding-left: 58px; color: var(--muted); }
+.client-monthly-table .cm-toggle { margin-right: 6px; color: var(--text); cursor: pointer; }
+.client-monthly-table .cm-count { color: var(--muted); font-weight: 400; }
+
+.client-monthly-table tr.cm-total-row td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #152338;
+  border-top: 2px solid #3b82f6;
+  font-weight: 700;
+  color: #f8fafc;
+}
+.client-monthly-table tr.cm-total-row td.cm-label-col { z-index: 5; }
