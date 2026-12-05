@@ -247,6 +247,12 @@
 
     toggleDateFilters(isItemwise || isClientwise || isClientSupplied || isPo || isCategorywise || isJobwise || isDailyClosing);
     updateAllSummaryPresetToolbar();
+
+    // On a phone the tabs are one sideways strip: keep the chosen tab in view.
+    const activeTabEl = document.querySelector('.tabs .tab.active');
+    if (activeTabEl && activeTabEl.parentElement.scrollWidth > activeTabEl.parentElement.clientWidth) {
+      activeTabEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   function updateAllSummaryPresetToolbar() {

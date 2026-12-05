@@ -450,7 +450,8 @@ button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
   background: #0b1220;
 }
 
-.toggle-btn-client {
+.toggle-btn-client,
+.toggle-btn-client-supplied {
   width: 24px;
   height: 24px;
   border-radius: 6px;
@@ -1043,3 +1044,215 @@ button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
   color: #f8fafc;
 }
 .client-monthly-table tr.cm-total-row td.cm-label-col { z-index: 5; }
+
+/* ═══════════════════════════════════════════════════════════════
+   Phone / small tablet layout (≤ 820px, incl. iPad portrait)
+   - tabs: one swipeable row
+   - toolbars: two controls per row, larger touch targets
+   - tables: scroll sideways instead of squashing; name column frozen
+═══════════════════════════════════════════════════════════════ */
+@media (max-width: 820px) {
+  .app {
+    width: 100%;
+    max-width: 100%;
+    padding: 10px 8px 16px;
+  }
+  .header h1 { font-size: 20px; }
+  .header p { font-size: 12px; margin-top: 2px; }
+
+  .panel {
+    margin-top: 10px;
+    padding: 10px 8px;
+    border-radius: 8px;
+  }
+
+  /* Tabs: single horizontal strip you can swipe */
+  .tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    gap: 6px;
+    margin: 0 -8px 10px;
+    padding: 0 8px 2px;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  /* Inputs ≥16px stop iOS from zooming in on focus */
+  input, select, button { height: 40px; font-size: 16px; }
+  .filter-input { height: 32px; font-size: 14px; }
+  label { font-size: 12px; }
+
+  /* Toolbars: two per row, buttons fill the row */
+  .toolbar,
+  .cm-toolbar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    align-items: end;
+  }
+  .toolbar > label,
+  .cm-toolbar > label { min-width: 0; }
+  .toolbar > label > input,
+  .toolbar > label > select,
+  .cm-toolbar > label > input,
+  .cm-toolbar > label > select { width: 100%; min-width: 0; }
+  .toolbar > button { width: 100%; padding: 0 8px; }
+  .toolbar button.btn-toolbar-secondary { font-size: 14px; }
+  .stock-buffer-form > button { grid-column: 1 / -1; }
+  .all-summary-tools > button { white-space: normal; line-height: 1.2; }
+  .cm-toolbar #cm-search { width: 100%; height: 40px; }
+  .cm-toolbar > label:has(#cm-search) { grid-column: 1 / -1; }
+  .cm-hint { grid-column: 1 / -1; padding: 0; }
+
+  .status { margin: 8px 0; font-size: 13px; }
+
+  /* Item-group multi-select */
+  .ms-filter { display: flex; width: 100%; }
+  .ms-toggle { flex: 1; width: auto; min-width: 0; }
+  .ms-panel { width: calc(100vw - 32px); max-width: 340px; }
+
+  /* Tables: sideways scroll, no squashed / broken numbers */
+  .table-wrap,
+  .table-scroll,
+  .table-scroll-all {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table-scroll,
+  .table-scroll-all,
+  .cm-scroll {
+    height: auto;
+    max-height: 68vh;
+  }
+  .data-table { width: max-content; min-width: 100%; }
+  .data-table th,
+  .data-table td {
+    white-space: nowrap;
+    word-break: normal;
+    padding: 6px 8px;
+  }
+  /* Long text columns wrap at ~2 lines instead of making the table huge */
+  .jobwise-table tr.jobwise-detail-row td:nth-child(2),
+  .jobwise-table tr.jobwise-detail-row td:nth-child(5),
+  .jobwise-table tr.jobwise-detail-row td:nth-child(7),
+  #po-noclient-panel .data-table td:nth-child(3),
+  #po-noclient-panel .data-table td:nth-child(5) {
+    white-space: normal;
+    min-width: 160px;
+    max-width: 220px;
+    text-align: left;
+  }
+  #po-noclient-panel .data-table { table-layout: auto; }
+  /* Fixed widths: a 100%-wide input inside an auto-width column sizes the column to ~200px */
+  .data-table .sticky-filter .filter-num { width: 76px; min-width: 76px; }
+  .data-table .sticky-filter .filter-text { width: 120px; min-width: 120px; }
+  #itemwise-panel .data-table .sticky-filter .filter-text,
+  #clientwise-panel .data-table .sticky-filter .filter-text,
+  #client-supplied-panel .data-table .sticky-filter .filter-text { width: 100%; min-width: 0; }
+  .daily-closing-table th .filter-input { width: 100%; min-width: 0; }
+
+  /* Itemwise / Clientwise / Client Stock: freeze toggle + name columns */
+  #itemwise-panel .data-table th:nth-child(1),
+  #itemwise-panel .data-table td:nth-child(1),
+  #clientwise-panel .data-table th:nth-child(1),
+  #clientwise-panel .data-table td:nth-child(1),
+  #client-supplied-panel .data-table th:nth-child(1),
+  #client-supplied-panel .data-table td:nth-child(1) {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    width: 40px !important;
+    min-width: 40px;
+    max-width: 40px;
+    padding: 4px;
+  }
+  #itemwise-panel .data-table th:nth-child(2),
+  #itemwise-panel .data-table td:nth-child(2),
+  #clientwise-panel .data-table th:nth-child(2),
+  #clientwise-panel .data-table td:nth-child(2),
+  #client-supplied-panel .data-table th:nth-child(2),
+  #client-supplied-panel .data-table td:nth-child(2) {
+    position: sticky;
+    left: 40px;
+    z-index: 2;
+    min-width: 150px;
+    max-width: 170px;
+    white-space: normal;
+    text-align: left;
+    box-shadow: 1px 0 0 var(--border);
+  }
+  /* Single-cell rows (Loading… / No records) must not be frozen */
+  #itemwise-panel .data-table td[colspan],
+  #clientwise-panel .data-table td[colspan],
+  #client-supplied-panel .data-table td[colspan] {
+    position: static;
+    max-width: none;
+    width: auto !important;
+  }
+  /* Header/filter/total cells stay above body cells when both are frozen */
+  #itemwise-panel .data-table thead th:nth-child(-n+2),
+  #clientwise-panel .data-table thead th:nth-child(-n+2),
+  #client-supplied-panel .data-table thead th:nth-child(-n+2) { z-index: 7; }
+  #itemwise-panel .data-table tfoot td:nth-child(-n+2),
+  #clientwise-panel .data-table tfoot td:nth-child(-n+2),
+  #client-supplied-panel .data-table tfoot td:nth-child(-n+2) { z-index: 9; }
+  /* Group rows use a see-through background; frozen cells need a solid one */
+  .data-table tr.group-row td:nth-child(-n+2) { background: #2a3648; }
+  #client-supplied-panel .data-table tfoot td {
+    position: sticky;
+    bottom: 0;
+    background: #152338;
+    border-top: 2px solid #3b82f6;
+    font-weight: 700;
+  }
+
+  /* Client Monthly: narrower frozen name column */
+  .client-monthly-table .cm-label-col {
+    min-width: 160px;
+    max-width: 180px;
+    white-space: normal;
+  }
+  .client-monthly-table .cm-indent-1 { padding-left: 14px; }
+  .client-monthly-table .cm-indent-2 { padding-left: 28px; }
+
+  /* Daily Closing: only the item name stays frozen on a phone */
+  .table-wrap.daily-closing-scroll { height: 68vh; min-height: 280px; }
+  .daily-closing-table .dc-col-id,
+  .daily-closing-table .dc-col-code { position: static; }
+  .daily-closing-table .dc-col-name {
+    left: 0;
+    width: 160px;
+    min-width: 160px;
+    max-width: 160px;
+  }
+  .daily-closing-table .dc-col-date { width: 92px; min-width: 92px; }
+
+  /* Categorywise: two cards per row, narrower label column */
+  .categorywise-card { flex: 1 1 calc(50% - 5px); min-width: 0; max-width: none; }
+  .categorywise-table th.categorywise-label-col,
+  .categorywise-table td.categorywise-label-cell { min-width: 170px; }
+
+  /* Jobwise: grouping buttons scroll sideways like the tabs */
+  .jobwise-group-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .jobwise-group-btn { flex: 0 0 auto; white-space: nowrap; height: 36px; }
+  .jobwise-table { min-width: 0; }
+
+  /* Bigger tap targets for expand / collapse */
+  .toggle-btn,
+  .toggle-btn-client,
+  .toggle-btn-client-supplied,
+  .toggle-btn-category,
+  .jobwise-group-label .toggle-btn-jobwise {
+    width: 30px;
+    height: 30px;
+    font-size: 16px;
+  }
+}
