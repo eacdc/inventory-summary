@@ -1940,6 +1940,22 @@
     });
   }
 
+  /** Columns shown for a month: Opening only on the first month, Closing only on the last. */
+  function cmMonthCols(m) {
+    const first = m === cmMonths[0];
+    const last = m === cmMonths[cmMonths.length - 1];
+    return CM_COLS.filter((col) => (col.key === 'o' ? first : col.key === 'c' ? last : true));
+  }
+
+  function cmColCount() {
+    return cmMonths.reduce((n, m) => n + cmMonthCols(m).length, 0);
+  }
+
+  /** CDC-bought is shown in rupees (batch purchase rate); client-owned has no rate, so KG. */
+  function cmUnit() {
+    return cmLoadedType === 'CLIENT' ? 'KG' : '₹';
+  }
+
   function cmLastClosing(vals) {
     const last = cmMonths[cmMonths.length - 1];
     return last && vals[last] ? vals[last].c : 0;
@@ -1963,10 +1979,17 @@
       }
       const v = client.items.get(itemKey).vals[r.month];
       if (!v) return;
-      v.o += num(r.openingKg);
-      v.i += num(r.inKg);
-      v.x += num(r.outKg);
-      v.c += num(r.closingKg);
+      if (cmLoadedType === 'CLIENT') {
+        v.o += num(r.openingKg);
+        v.i += num(r.inKg);
+        v.x += num(r.outKg);
+        v.c += num(r.closingKg);
+      } else {
+        v.o += num(r.openingValue);
+        v.i += num(r.inValue);
+        v.x += num(r.outValue);
+        v.c += num(r.closingValue);
+      }
     });
     return reps;
   }
@@ -1996,17 +2019,13 @@
       clients.forEach((c) => cmAddVals(vals, c.vals));
       out.push({ name: rep.name, clients, vals });
     });
-    out.sort((a, b) => {
-      if (a.name === 'Unassigned') return 1;
-      if (b.name === 'Unassigned') return -1;
-      return a.name.localeCompare(b.name);
-    });
+    out.sort((a, b) => cmLastClosing(b.vals) - cmLastClosing(a.vals) || a.name.localeCompare(b.name));
     return out;
   }
 
   function cmCells(vals) {
     return cmMonths
-      .map((m) => CM_COLS.map((col, idx) => {
+      .map((m) => cmMonthCols(m).map((col, idx) => {
         const cls = idx === 0 ? 'numeric cm-month-start' : 'numeric';
         return `<td class="${cls}">${fmt(vals[m] ? vals[m][col.key] : 0)}</td>`;
       }).join(''))
@@ -2016,10 +2035,10 @@
   function renderClientMonthlyHead() {
     if (!els.cmHead) return;
     const top = cmMonths
-      .map((m) => `<th class="sticky-header cm-month-head cm-month-start" colspan="${CM_COLS.length}">${escapeHtml(cmMonthLabel(m))}</th>`)
+      .map((m) => `<th class="sticky-header cm-month-head cm-month-start" colspan="${cmMonthCols(m).length}">${escapeHtml(cmMonthLabel(m))}</th>`)
       .join('');
     const sub = cmMonths
-      .map(() => CM_COLS.map((col, idx) => `<th class="cm-sub-head${idx === 0 ? ' cm-month-start' : ''}">${col.label}</th>`).join(''))
+      .map((m) => cmMonthCols(m).map((col, idx) => `<th class="cm-sub-head${idx === 0 ? ' cm-month-start' : ''}">${col.label} (${cmUnit()})</th>`).join(''))
       .join('');
     els.cmHead.innerHTML = `
       <tr>
@@ -2044,7 +2063,7 @@
   function renderClientMonthly() {
     const body = els.cmBody;
     if (!body) return;
-    const colspan = 1 + cmMonths.length * CM_COLS.length;
+    const colspan = 1 + cmColCount();
     if (els.cmFoot) els.cmFoot.innerHTML = '';
     if (!currentClientMonthlyRows.length) {
       body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No records found.</td></tr>`;
@@ -2094,39 +2113,37 @@
     }
   }
 
+  /** Excel/CSV: one row per client (no item break-up), same columns as the screen. */
   function exportClientMonthlyToCsv(db) {
     const reps = getVisibleClientMonthly();
     if (!reps.length) {
       setStatus('No rows to export.', true);
       return;
     }
-    const valueCells = (vals) => cmMonths.flatMap((m) => CM_COLS.map((col) => Math.round((vals[m] ? vals[m][col.key] : 0) * 100) / 100));
-    const head1 = ['Sales Person', 'Client', 'Item', 'Level'];
-    const head2 = ['', '', '', ''];
+    const valueCells = (vals) => cmMonths.flatMap((m) => cmMonthCols(m).map((col) => Math.round(vals[m] ? vals[m][col.key] : 0)));
+    const unit = cmLoadedType === 'CLIENT' ? 'KG' : 'Rs';
+    const head1 = ['Sales Person', 'Client'];
+    const head2 = ['', ''];
     cmMonths.forEach((m) => {
-      CM_COLS.forEach((col, idx) => {
+      cmMonthCols(m).forEach((col, idx) => {
         head1.push(idx === 0 ? cmMonthLabel(m) : '');
-        head2.push(`${col.label} (KG)`);
+        head2.push(`${col.label} (${unit})`);
       });
     });
     const lines = [head1.map(toCsvCell).join(','), head2.map(toCsvCell).join(',')];
-    let count = 0;
-    reps.forEach((rep) => {
-      rep.clients.forEach((c) => {
-        lines.push([rep.name, c.name, '', 'Client', ...valueCells(c.vals)].map(toCsvCell).join(','));
-        c.items.forEach((it) => {
-          lines.push([rep.name, c.name, it.name, 'Item', ...valueCells(it.vals)].map(toCsvCell).join(','));
-          count += 1;
-        });
-      });
+    const clients = reps
+      .flatMap((rep) => rep.clients.map((c) => ({ rep: rep.name, c })))
+      .sort((a, b) => cmLastClosing(b.c.vals) - cmLastClosing(a.c.vals) || a.c.name.localeCompare(b.c.name));
+    clients.forEach(({ rep, c }) => {
+      lines.push([rep, c.name, ...valueCells(c.vals)].map(toCsvCell).join(','));
     });
     const total = cmEmptyVals();
     reps.forEach((r) => cmAddVals(total, r.vals));
-    lines.push(['Total', '', '', 'Total', ...valueCells(total)].map(toCsvCell).join(','));
+    lines.push(['Total', '', ...valueCells(total)].map(toCsvCell).join(','));
     const typeTag = cmLoadedType === 'CLIENT' ? 'client-owned' : 'cdc-bought';
     const range = cmMonths.length ? `${cmMonths[0]}-to-${cmMonths[cmMonths.length - 1]}` : '';
     downloadCsvFile(`inventory-client-monthly-${typeTag}-${db}-${range}.csv`, lines.join('\r\n'));
-    setStatus(`Exported ${count} item row(s) across ${reps.reduce((a, r) => a + r.clients.length, 0)} client(s).`);
+    setStatus(`Exported ${clients.length} client(s).`);
   }
 
   async function loadClientMonthly() {
