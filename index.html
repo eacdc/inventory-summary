@@ -19,7 +19,7 @@
           <button type="button" id="tab-itemwise" class="tab active">Itemwise</button>
           <button type="button" id="tab-clientwise" class="tab">Clientwise</button>
           <button type="button" id="tab-client-supplied" class="tab" title="Paper the client sent us (client-owned), from the ERP client stock ledger">Client Stock (Client-owned)</button>
-          <button type="button" id="tab-client-monthly" class="tab" title="Client-wise stock month by month (up to 6 months), grouped by sales person">Client Monthly</button>
+          <button type="button" id="tab-client-monthly" class="tab" title="Client-wise stock month by month (up to 12 months), grouped by sales person">Client Monthly</button>
           <button type="button" id="tab-pono-noclient" class="tab">Top 200 PO (No Client)</button>
           <button type="button" id="tab-all-summary" class="tab">All Tab Summary</button>
           <button type="button" id="tab-stock-buffer" class="tab">Stock search (buffer)</button>
@@ -230,7 +230,7 @@
               Client / item
               <input id="cm-search" type="search" class="filter-input filter-text" placeholder="Filter…" autocomplete="off">
             </label>
-            <span class="cm-hint">Max 6 months · CDC-bought in ₹ (purchase rate), client-owned in KG · click + to open</span>
+            <span class="cm-hint">Max 12 months · CDC-bought in ₹ (purchase rate), client-owned in KG · click + to open</span>
           </div>
           <div class="table-wrap table-scroll-all cm-scroll">
             <table class="data-table client-monthly-table">

@@ -1887,7 +1887,8 @@
      per month × client × item). Stock type CDC = CDC-bought tagged to
      client, CLIENT = client-owned. Sales person = latest sales order.
   ───────────────────────────────────────────────────────────── */
-  const CM_MAX_MONTHS = 6;
+  const CM_MAX_MONTHS = 12;
+  const CM_DEFAULT_MONTHS = 6; // initial range shown; user can widen to CM_MAX_MONTHS
   const CM_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   const CM_COLS = [
     { key: 'o', label: 'Opening' },
@@ -1922,7 +1923,7 @@
     const now = new Date();
     const toIdx = now.getFullYear() * 12 + now.getMonth();
     els.cmToMonth.value = cmMonthKey(toIdx);
-    els.cmFromMonth.value = cmMonthKey(toIdx - (CM_MAX_MONTHS - 1));
+    els.cmFromMonth.value = cmMonthKey(toIdx - (CM_DEFAULT_MONTHS - 1));
   }
 
   function cmEmptyVals() {
