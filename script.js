@@ -1994,7 +1994,29 @@
     return reps;
   }
 
-  /** Apply sales person + text filters; returns sorted reps with totals. */
+  /** Total In / Total Out across all selected months. */
+  function cmTotals(vals) {
+    let i = 0;
+    let x = 0;
+    cmMonths.forEach((m) => {
+      if (!vals[m]) return;
+      i += vals[m].i;
+      x += vals[m].x;
+    });
+    return { i, x };
+  }
+
+  /** Min/Max header filters on Total In / Total Out (applied to each client). */
+  const cmTotFilter = { inMin: '', inMax: '', outMin: '', outMax: '' };
+
+  function cmRangePass(value, minRaw, maxRaw) {
+    const v = Math.round(value);
+    if (String(minRaw).trim() !== '' && v < Math.round(num(minRaw))) return false;
+    if (String(maxRaw).trim() !== '' && v > Math.round(num(maxRaw))) return false;
+    return true;
+  }
+
+  /** Apply sales person + text + Total In/Out filters; returns sorted reps with totals. */
   function getVisibleClientMonthly() {
     const repFilter = String(els.cmSalesPerson?.value || '');
     const q = String(els.cmSearch?.value || '').trim().toLowerCase();
@@ -2011,6 +2033,9 @@
         if (!items.length) return;
         const vals = cmEmptyVals();
         items.forEach((it) => cmAddVals(vals, it.vals));
+        const tot = cmTotals(vals);
+        if (!cmRangePass(tot.i, cmTotFilter.inMin, cmTotFilter.inMax)) return;
+        if (!cmRangePass(tot.x, cmTotFilter.outMin, cmTotFilter.outMax)) return;
         clients.push({ key: c.key, name: c.name, items, vals });
       });
       if (!clients.length) return;
@@ -2029,7 +2054,10 @@
         const cls = idx === 0 ? 'numeric cm-month-start' : 'numeric';
         return `<td class="${cls}">${fmt(vals[m] ? vals[m][col.key] : 0)}</td>`;
       }).join(''))
-      .join('');
+      .join('') + (() => {
+        const tot = cmTotals(vals);
+        return `<td class="numeric cm-month-start cm-total-col">${fmt(tot.i)}</td><td class="numeric cm-total-col">${fmt(tot.x)}</td>`;
+      })();
   }
 
   function renderClientMonthlyHead() {
@@ -2040,12 +2068,21 @@
     const sub = cmMonths
       .map((m) => cmMonthCols(m).map((col, idx) => `<th class="cm-sub-head${idx === 0 ? ' cm-month-start' : ''}">${col.label} (${cmUnit()})</th>`).join(''))
       .join('');
+    const rangeInputs = (minKey, maxKey) => `
+      <div class="cm-range-filter">
+        <input type="number" step="any" class="filter-input filter-num cm-range-input" data-key="${minKey}" placeholder="Min" inputmode="decimal" value="${escapeHtml(cmTotFilter[minKey])}">
+        <input type="number" step="any" class="filter-input filter-num cm-range-input" data-key="${maxKey}" placeholder="Max" inputmode="decimal" value="${escapeHtml(cmTotFilter[maxKey])}">
+      </div>`;
     els.cmHead.innerHTML = `
       <tr>
         <th class="sticky-header cm-label-col" rowspan="2">Sales person / Client / Item</th>
         ${top}
+        <th class="sticky-header cm-month-head cm-month-start" colspan="2">Total</th>
       </tr>
-      <tr>${sub}</tr>
+      <tr>${sub}
+        <th class="cm-sub-head cm-month-start cm-total-col">Total In (${cmUnit()})${rangeInputs('inMin', 'inMax')}</th>
+        <th class="cm-sub-head cm-total-col">Total Out (${cmUnit()})${rangeInputs('outMin', 'outMax')}</th>
+      </tr>
     `;
   }
 
@@ -2063,7 +2100,7 @@
   function renderClientMonthly() {
     const body = els.cmBody;
     if (!body) return;
-    const colspan = 1 + cmColCount();
+    const colspan = 1 + cmColCount() + 2;
     if (els.cmFoot) els.cmFoot.innerHTML = '';
     if (!currentClientMonthlyRows.length) {
       body.innerHTML = `<tr><td colspan="${colspan}" class="empty">No records found.</td></tr>`;
@@ -2120,7 +2157,14 @@
       setStatus('No rows to export.', true);
       return;
     }
-    const valueCells = (vals) => cmMonths.flatMap((m) => cmMonthCols(m).map((col) => Math.round(vals[m] ? vals[m][col.key] : 0)));
+    const valueCells = (vals) => {
+      const tot = cmTotals(vals);
+      return [
+        ...cmMonths.flatMap((m) => cmMonthCols(m).map((col) => Math.round(vals[m] ? vals[m][col.key] : 0))),
+        Math.round(tot.i),
+        Math.round(tot.x)
+      ];
+    };
     const unit = cmLoadedType === 'CLIENT' ? 'KG' : 'Rs';
     const head1 = ['Sales Person', 'Client'];
     const head2 = ['', ''];
@@ -2130,6 +2174,8 @@
         head2.push(`${col.label} (${unit})`);
       });
     });
+    head1.push('Total', '');
+    head2.push(`Total In (${unit})`, `Total Out (${unit})`);
     const lines = [head1.map(toCsvCell).join(','), head2.map(toCsvCell).join(',')];
     const clients = reps
       .flatMap((rep) => rep.clients.map((c) => ({ rep: rep.name, c })))
@@ -3525,6 +3571,14 @@
       if (activeTab === 'client-monthly') renderClientMonthly();
     });
   });
+  if (els.cmHead) {
+    els.cmHead.addEventListener('input', (e) => {
+      const inp = e.target.closest('.cm-range-input');
+      if (!inp) return;
+      cmTotFilter[inp.dataset.key] = String(inp.value || '');
+      renderClientMonthly();
+    });
+  }
   if (els.cmStockType) {
     els.cmStockType.addEventListener('change', () => {
       if (activeTab === 'client-monthly') loadClientMonthly();
