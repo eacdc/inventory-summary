@@ -256,6 +256,12 @@ button { cursor: pointer; background: #1d4ed8; border-color: #1d4ed8; }
   font-variant-numeric: tabular-nums;
 }
 
+.data-table td.numeric .kg-val {
+  color: var(--muted);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .data-table tr.group-row td {
   background: rgba(51, 65, 85, 0.55);
   font-weight: 600;

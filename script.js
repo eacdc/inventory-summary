@@ -303,6 +303,21 @@
     return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0, minimumFractionDigits: 0 }).format(Math.round(num(v)));
   }
 
+  /** Rupee value, short: ₹2.17 Cr / ₹4.56 L / ₹12,345. */
+  function fmtVal(v) {
+    const n = num(v);
+    const a = Math.abs(n);
+    const sign = n < 0 ? '-' : '';
+    if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(2)} Cr`;
+    if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(2)} L`;
+    return `${sign}₹${fmt(a)}`;
+  }
+
+  /** Itemwise / Clientwise cell: KG with the value in brackets beside it. */
+  function kgVal(kg, val) {
+    return `${fmt(kg)} <span class="kg-val">(${fmtVal(val)})</span>`;
+  }
+
   /** Number column filter: empty = no filter; otherwise value must be >= entered minimum (integers). */
   function numMinPass(value, filterRaw) {
     const t = String(filterRaw ?? '').trim();
@@ -509,9 +524,14 @@
         inn: acc.inn + num(r.stockInKg),
         out: acc.out + num(r.stockOutKg),
         closing: acc.closing + num(r.closingKg),
-        incoming: acc.incoming + num(r.incomingKg)
+        incoming: acc.incoming + num(r.incomingKg),
+        openingV: acc.openingV + num(r.openingValue),
+        innV: acc.innV + num(r.stockInValue),
+        outV: acc.outV + num(r.stockOutValue),
+        closingV: acc.closingV + num(r.closingValue),
+        incomingV: acc.incomingV + num(r.incomingValue)
       }),
-      { opening: 0, inn: 0, out: 0, closing: 0, incoming: 0 }
+      { opening: 0, inn: 0, out: 0, closing: 0, incoming: 0, openingV: 0, innV: 0, outV: 0, closingV: 0, incomingV: 0 }
     );
   }
 
@@ -522,9 +542,14 @@
         receipt: acc.receipt + num(r.receiptKg),
         issue: acc.issue + num(r.issueKg),
         closing: acc.closing + num(r.closingStockKg),
-        incoming: acc.incoming + num(r.incomingStockKg)
+        incoming: acc.incoming + num(r.incomingStockKg),
+        openingV: acc.openingV + num(r.openingValue),
+        receiptV: acc.receiptV + num(r.receiptValue),
+        issueV: acc.issueV + num(r.issueValue),
+        closingV: acc.closingV + num(r.closingValue),
+        incomingV: acc.incomingV + num(r.incomingValue)
       }),
-      { opening: 0, receipt: 0, issue: 0, closing: 0, incoming: 0 }
+      { opening: 0, receipt: 0, issue: 0, closing: 0, incoming: 0, openingV: 0, receiptV: 0, issueV: 0, closingV: 0, incomingV: 0 }
     );
   }
 
@@ -638,20 +663,20 @@
 
   function setItemwiseTotals(totals) {
     const t = totals || { opening: 0, inn: 0, out: 0, closing: 0, incoming: 0 };
-    if (els.itemwiseTotalOpening) els.itemwiseTotalOpening.textContent = fmt(t.opening);
-    if (els.itemwiseTotalIn) els.itemwiseTotalIn.textContent = fmt(t.inn);
-    if (els.itemwiseTotalOut) els.itemwiseTotalOut.textContent = fmt(t.out);
-    if (els.itemwiseTotalClosing) els.itemwiseTotalClosing.textContent = fmt(t.closing);
-    if (els.itemwiseTotalIncoming) els.itemwiseTotalIncoming.textContent = fmt(t.incoming);
+    if (els.itemwiseTotalOpening) els.itemwiseTotalOpening.innerHTML = kgVal(t.opening, t.openingV);
+    if (els.itemwiseTotalIn) els.itemwiseTotalIn.innerHTML = kgVal(t.inn, t.innV);
+    if (els.itemwiseTotalOut) els.itemwiseTotalOut.innerHTML = kgVal(t.out, t.outV);
+    if (els.itemwiseTotalClosing) els.itemwiseTotalClosing.innerHTML = kgVal(t.closing, t.closingV);
+    if (els.itemwiseTotalIncoming) els.itemwiseTotalIncoming.innerHTML = kgVal(t.incoming, t.incomingV);
   }
 
   function setClientwiseTotals(totals) {
     const t = totals || { opening: 0, receipt: 0, issue: 0, closing: 0, incoming: 0 };
-    if (els.clientwiseTotalOpening) els.clientwiseTotalOpening.textContent = fmt(t.opening);
-    if (els.clientwiseTotalReceipt) els.clientwiseTotalReceipt.textContent = fmt(t.receipt);
-    if (els.clientwiseTotalIssue) els.clientwiseTotalIssue.textContent = fmt(t.issue);
-    if (els.clientwiseTotalClosing) els.clientwiseTotalClosing.textContent = fmt(t.closing);
-    if (els.clientwiseTotalIncoming) els.clientwiseTotalIncoming.textContent = fmt(t.incoming);
+    if (els.clientwiseTotalOpening) els.clientwiseTotalOpening.innerHTML = kgVal(t.opening, t.openingV);
+    if (els.clientwiseTotalReceipt) els.clientwiseTotalReceipt.innerHTML = kgVal(t.receipt, t.receiptV);
+    if (els.clientwiseTotalIssue) els.clientwiseTotalIssue.innerHTML = kgVal(t.issue, t.issueV);
+    if (els.clientwiseTotalClosing) els.clientwiseTotalClosing.innerHTML = kgVal(t.closing, t.closingV);
+    if (els.clientwiseTotalIncoming) els.clientwiseTotalIncoming.innerHTML = kgVal(t.incoming, t.incomingV);
   }
 
   function getClientFilterState() {
@@ -755,7 +780,7 @@
     const grouped = groupRows(rows);
     let html = '';
     let anyRow = false;
-    const grand = { opening: 0, inn: 0, out: 0, closing: 0, incoming: 0 };
+    const grand = sumItemwiseItems([]);
     grouped.forEach((g) => {
       if (!itemwiseGroupAllowed(g.key, f)) return;
       const visibleItems = g.items.filter((r) => itemwiseItemMatches(r, g, f));
@@ -763,21 +788,17 @@
       const totals = sumItemwiseItems(visibleItems);
       if (!itemwiseTotalsPass(totals, f)) return;
       anyRow = true;
-      grand.opening += totals.opening;
-      grand.inn += totals.inn;
-      grand.out += totals.out;
-      grand.closing += totals.closing;
-      grand.incoming += totals.incoming;
+      Object.keys(grand).forEach((k) => { grand[k] += totals[k]; });
       const expanded = expandedGroups.has(g.key);
       html += `
         <tr class="group-row">
           <td><button type="button" class="toggle-btn" data-group="${escapeHtml(g.key)}">${expanded ? '−' : '+'}</button></td>
           <td>${escapeHtml(g.key)}</td>
-          <td class="numeric">${fmt(totals.opening)}</td>
-          <td class="numeric">${fmt(totals.inn)}</td>
-          <td class="numeric">${fmt(totals.out)}</td>
-          <td class="numeric">${fmt(totals.closing)}</td>
-          <td class="numeric">${fmt(totals.incoming)}</td>
+          <td class="numeric">${kgVal(totals.opening, totals.openingV)}</td>
+          <td class="numeric">${kgVal(totals.inn, totals.innV)}</td>
+          <td class="numeric">${kgVal(totals.out, totals.outV)}</td>
+          <td class="numeric">${kgVal(totals.closing, totals.closingV)}</td>
+          <td class="numeric">${kgVal(totals.incoming, totals.incomingV)}</td>
         </tr>
       `;
       if (expanded) {
@@ -786,11 +807,11 @@
             <tr>
               <td></td>
               <td>${escapeHtml(r.itemName || '')}</td>
-              <td class="numeric">${fmt(r.openingKg)}</td>
-              <td class="numeric">${fmt(r.stockInKg)}</td>
-              <td class="numeric">${fmt(r.stockOutKg)}</td>
-              <td class="numeric">${fmt(r.closingKg)}</td>
-              <td class="numeric">${fmt(r.incomingKg)}</td>
+              <td class="numeric">${kgVal(r.openingKg, r.openingValue)}</td>
+              <td class="numeric">${kgVal(r.stockInKg, r.stockInValue)}</td>
+              <td class="numeric">${kgVal(r.stockOutKg, r.stockOutValue)}</td>
+              <td class="numeric">${kgVal(r.closingKg, r.closingValue)}</td>
+              <td class="numeric">${kgVal(r.incomingKg, r.incomingValue)}</td>
             </tr>
           `;
         });
@@ -825,28 +846,24 @@
     const grouped = groupClientRows(rows);
     let html = '';
     let anyRow = false;
-    const grand = { opening: 0, receipt: 0, issue: 0, closing: 0, incoming: 0 };
+    const grand = sumClientItems([]);
     grouped.forEach((g) => {
       const visibleItems = g.items.filter((r) => clientItemMatches(r, g, f));
       if (visibleItems.length === 0) return;
       const totals = sumClientItems(visibleItems);
       if (!clientTotalsPass(totals, f)) return;
       anyRow = true;
-      grand.opening += totals.opening;
-      grand.receipt += totals.receipt;
-      grand.issue += totals.issue;
-      grand.closing += totals.closing;
-      grand.incoming += totals.incoming;
+      Object.keys(grand).forEach((k) => { grand[k] += totals[k]; });
       const expanded = expandedClientGroups.has(g.key);
       html += `
         <tr class="group-row">
           <td><button type="button" class="toggle-btn-client" data-client="${escapeHtml(g.key)}">${expanded ? '−' : '+'}</button></td>
           <td>${escapeHtml(g.key)}</td>
-          <td class="numeric">${fmt(totals.opening)}</td>
-          <td class="numeric">${fmt(totals.receipt)}</td>
-          <td class="numeric">${fmt(totals.issue)}</td>
-          <td class="numeric">${fmt(totals.closing)}</td>
-          <td class="numeric">${fmt(totals.incoming)}</td>
+          <td class="numeric">${kgVal(totals.opening, totals.openingV)}</td>
+          <td class="numeric">${kgVal(totals.receipt, totals.receiptV)}</td>
+          <td class="numeric">${kgVal(totals.issue, totals.issueV)}</td>
+          <td class="numeric">${kgVal(totals.closing, totals.closingV)}</td>
+          <td class="numeric">${kgVal(totals.incoming, totals.incomingV)}</td>
         </tr>
       `;
       if (expanded) {
@@ -855,11 +872,11 @@
             <tr>
               <td></td>
               <td>${escapeHtml(r.itemName || '')}</td>
-              <td class="numeric">${fmt(r.openingStockKg)}</td>
-              <td class="numeric">${fmt(r.receiptKg)}</td>
-              <td class="numeric">${fmt(r.issueKg)}</td>
-              <td class="numeric">${fmt(r.closingStockKg)}</td>
-              <td class="numeric">${fmt(r.incomingStockKg)}</td>
+              <td class="numeric">${kgVal(r.openingStockKg, r.openingValue)}</td>
+              <td class="numeric">${kgVal(r.receiptKg, r.receiptValue)}</td>
+              <td class="numeric">${kgVal(r.issueKg, r.issueValue)}</td>
+              <td class="numeric">${kgVal(r.closingStockKg, r.closingValue)}</td>
+              <td class="numeric">${kgVal(r.incomingStockKg, r.incomingValue)}</td>
             </tr>
           `;
         });
