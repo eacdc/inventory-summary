@@ -1261,30 +1261,128 @@
     URL.revokeObjectURL(url);
   }
 
-  function getFilteredItemwiseExportRows(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return [];
+  /**
+   * Itemwise rows exactly as the screen shows them: one row per item group,
+   * plus the item rows of groups that are opened (+) on screen, then the total.
+   * Each row: [label, openKg, openVal, inKg, inVal, outKg, outVal, closeKg, closeVal, incKg, incVal]
+   */
+  function getItemwiseScreenRows(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
     const f = getItemwiseFilterState();
-    const grouped = groupRows(rows);
     const out = [];
-    grouped.forEach((g) => {
+    const grand = sumItemwiseItems([]);
+    const r2 = (v) => Math.round(num(v) * 100) / 100;
+    groupRows(rows).forEach((g) => {
       if (!itemwiseGroupAllowed(g.key, f)) return;
       const visibleItems = g.items.filter((r) => itemwiseItemMatches(r, g, f));
       if (visibleItems.length === 0) return;
-      const totals = sumItemwiseItems(visibleItems);
-      if (!itemwiseTotalsPass(totals, f)) return;
-      visibleItems.forEach((r) => {
-        out.push({
-          itemGroup: g.key,
-          itemName: r.itemName || '',
-          openingKg: r.openingKg,
-          stockInKg: r.stockInKg,
-          stockOutKg: r.stockOutKg,
-          closingKg: r.closingKg,
-          incomingKg: r.incomingKg
-        });
+      const t = sumItemwiseItems(visibleItems);
+      if (!itemwiseTotalsPass(t, f)) return;
+      Object.keys(grand).forEach((k) => { grand[k] += t[k]; });
+      out.push({
+        type: 'group',
+        cells: [g.key, t.opening, t.openingV, t.inn, t.innV, t.out, t.outV, t.closing, t.closingV, t.incoming, t.incomingV].map((v, i) => (i ? r2(v) : v))
       });
+      if (expandedGroups.has(g.key)) {
+        visibleItems.forEach((r) => {
+          out.push({
+            type: 'item',
+            cells: [
+              r.itemName || '',
+              r.openingKg, r.openingValue, r.stockInKg, r.stockInValue, r.stockOutKg, r.stockOutValue,
+              r.closingKg, r.closingValue, r.incomingKg, r.incomingValue
+            ].map((v, i) => (i ? r2(v) : v))
+          });
+        });
+      }
+    });
+    if (!out.length) return null;
+    const g = grand;
+    out.push({
+      type: 'total',
+      cells: ['Total', g.opening, g.openingV, g.inn, g.innV, g.out, g.outV, g.closing, g.closingV, g.incoming, g.incomingV].map((v, i) => (i ? r2(v) : v))
     });
     return out;
+  }
+
+  const ITEMWISE_EXPORT_HEADER = [
+    'Item Group / Item',
+    'Opening (KG)', 'Opening (₹)',
+    'In (KG)', 'In (₹)',
+    'Out (KG)', 'Out (₹)',
+    'Closing (KG)', 'Closing (₹)',
+    'Incoming (KG)', 'Incoming (₹)'
+  ];
+
+  async function exportItemwiseXlsx(db, dateStr) {
+    const rows = getItemwiseScreenRows(currentRows);
+    if (!rows) {
+      setStatus('No rows to export.', true);
+      return;
+    }
+    const fileBase = `inventory-itemwise-${db}-${dateStr}`;
+    const groupCount = rows.filter((r) => r.type === 'group').length;
+    const itemCount = rows.filter((r) => r.type === 'item').length;
+    const doneMsg = `Exported ${groupCount} item group(s)${itemCount ? ` and ${itemCount} item(s) from opened groups` : ''} (itemwise).`;
+    setStatus('Preparing Excel...');
+    let ExcelJS;
+    try {
+      ExcelJS = await loadExcelJs();
+    } catch (err) {
+      // Plain CSV fallback so the export still works if the Excel library can't load
+      const lines = [ITEMWISE_EXPORT_HEADER.map(toCsvCell).join(',')];
+      rows.forEach((r) => {
+        const cells = r.cells.slice();
+        if (r.type === 'item') cells[0] = `    ${cells[0]}`;
+        lines.push(cells.map(toCsvCell).join(','));
+      });
+      downloadCsvFile(`${fileBase}.csv`, lines.join('\r\n'));
+      setStatus(`${doneMsg} Saved as CSV (Excel library could not load).`, true);
+      return;
+    }
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Itemwise', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
+    ws.columns = [{ width: 48 }, ...ITEMWISE_EXPORT_HEADER.slice(1).map(() => ({ width: 15 }))];
+    const headRow = ws.addRow(ITEMWISE_EXPORT_HEADER);
+    headRow.font = { bold: true };
+    headRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    headRow.eachCell((cell) => {
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
+    });
+
+    rows.forEach((r) => {
+      const row = ws.addRow(r.cells);
+      for (let c = 2; c <= ITEMWISE_EXPORT_HEADER.length; c += 1) {
+        // even columns are KG, odd columns are rupees
+        row.getCell(c).numFmt = c % 2 === 0 ? '#,##0' : '"₹"#,##0';
+      }
+      if (r.type === 'group') {
+        row.font = { bold: true };
+        row.eachCell((cell) => {
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
+        });
+      } else if (r.type === 'item') {
+        row.getCell(1).alignment = { indent: 2 };
+      } else {
+        row.font = { bold: true };
+        row.eachCell((cell) => {
+          cell.border = { top: { style: 'thin' }, bottom: { style: 'double' } };
+        });
+      }
+    });
+
+    const buffer = await wb.xlsx.writeBuffer();
+    const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${fileBase}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatus(doneMsg);
   }
 
   function getFilteredClientExportRows(rows) {
@@ -1317,20 +1415,10 @@
     const dateStr = new Date().toISOString().slice(0, 10);
 
     if (activeTab === 'itemwise') {
-      const rows = getFilteredItemwiseExportRows(currentRows);
-      if (!rows.length) {
-        setStatus('No rows to export.', true);
-        return;
-      }
-      const header = ['Item Group', 'Item Name', 'Opening (KG)', 'Stock In (KG)', 'Stock Out (KG)', 'Closing (KG)', 'Incoming (KG)'];
-      const lines = [header.map(toCsvCell).join(',')];
-      rows.forEach((r) => {
-        lines.push(
-          [r.itemGroup, r.itemName, r.openingKg, r.stockInKg, r.stockOutKg, r.closingKg, r.incomingKg].map(toCsvCell).join(',')
-        );
+      exportItemwiseXlsx(db, dateStr).catch((err) => {
+        console.error('Itemwise export error:', err);
+        setStatus(`Export failed: ${err?.message || err}`, true);
       });
-      downloadCsvFile(`inventory-itemwise-${db}-${dateStr}.csv`, lines.join('\r\n'));
-      setStatus(`Exported ${rows.length} row(s) (itemwise).`);
       return;
     }
 
