@@ -1262,98 +1262,149 @@
   }
 
   /**
-   * Itemwise rows exactly as the screen shows them: one row per item group,
-   * plus the item rows of groups that are opened (+) on screen, then the total.
-   * Each row: [label, openKg, openVal, inKg, inVal, outKg, outVal, closeKg, closeVal, incKg, incVal]
+   * Grouped rows for the Itemwise / Clientwise Excel export, using the screen's filters.
+   * Every group row is followed by all its (filtered) item rows; item rows of groups that are
+   * closed on screen are marked hidden so Excel opens them collapsed under a +.
+   * Each row's cells: [label, kg1, val1, kg2, val2, ... kg5, val5]
    */
-  function getItemwiseScreenRows(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    const f = getItemwiseFilterState();
+  function buildGroupedExportRows(grouped, cfg) {
     const out = [];
-    const grand = sumItemwiseItems([]);
+    const grand = cfg.sum([]);
     const r2 = (v) => Math.round(num(v) * 100) / 100;
-    groupRows(rows).forEach((g) => {
-      if (!itemwiseGroupAllowed(g.key, f)) return;
-      const visibleItems = g.items.filter((r) => itemwiseItemMatches(r, g, f));
+    const cells = (label, nums) => [label, ...nums.map(r2)];
+    grouped.forEach((g) => {
+      if (cfg.groupAllowed && !cfg.groupAllowed(g.key)) return;
+      const visibleItems = g.items.filter((r) => cfg.itemMatches(r, g));
       if (visibleItems.length === 0) return;
-      const t = sumItemwiseItems(visibleItems);
-      if (!itemwiseTotalsPass(t, f)) return;
+      const t = cfg.sum(visibleItems);
+      if (!cfg.totalsPass(t)) return;
       Object.keys(grand).forEach((k) => { grand[k] += t[k]; });
-      out.push({
-        type: 'group',
-        cells: [g.key, t.opening, t.openingV, t.inn, t.innV, t.out, t.outV, t.closing, t.closingV, t.incoming, t.incomingV].map((v, i) => (i ? r2(v) : v))
+      out.push({ type: 'group', cells: cells(g.key, cfg.totalNums(t)) });
+      const open = cfg.expanded.has(g.key);
+      visibleItems.forEach((r) => {
+        out.push({ type: 'item', hidden: !open, cells: cells(r.itemName || '', cfg.itemNums(r)) });
       });
-      if (expandedGroups.has(g.key)) {
-        visibleItems.forEach((r) => {
-          out.push({
-            type: 'item',
-            cells: [
-              r.itemName || '',
-              r.openingKg, r.openingValue, r.stockInKg, r.stockInValue, r.stockOutKg, r.stockOutValue,
-              r.closingKg, r.closingValue, r.incomingKg, r.incomingValue
-            ].map((v, i) => (i ? r2(v) : v))
-          });
-        });
-      }
     });
     if (!out.length) return null;
-    const g = grand;
-    out.push({
-      type: 'total',
-      cells: ['Total', g.opening, g.openingV, g.inn, g.innV, g.out, g.outV, g.closing, g.closingV, g.incoming, g.incomingV].map((v, i) => (i ? r2(v) : v))
-    });
+    out.push({ type: 'total', cells: cells('Total', cfg.totalNums(grand)) });
     return out;
   }
 
-  const ITEMWISE_EXPORT_HEADER = [
-    'Item Group / Item',
-    'Opening (KG)', 'Opening (₹)',
-    'In (KG)', 'In (₹)',
-    'Out (KG)', 'Out (₹)',
-    'Closing (KG)', 'Closing (₹)',
-    'Incoming (KG)', 'Incoming (₹)'
-  ];
+  function getItemwiseScreenRows(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const f = getItemwiseFilterState();
+    return buildGroupedExportRows(groupRows(rows), {
+      groupAllowed: (key) => itemwiseGroupAllowed(key, f),
+      itemMatches: (r, g) => itemwiseItemMatches(r, g, f),
+      totalsPass: (t) => itemwiseTotalsPass(t, f),
+      sum: sumItemwiseItems,
+      expanded: expandedGroups,
+      totalNums: (t) => [t.opening, t.openingV, t.inn, t.innV, t.out, t.outV, t.closing, t.closingV, t.incoming, t.incomingV],
+      itemNums: (r) => [r.openingKg, r.openingValue, r.stockInKg, r.stockInValue, r.stockOutKg, r.stockOutValue,
+        r.closingKg, r.closingValue, r.incomingKg, r.incomingValue]
+    });
+  }
 
-  async function exportItemwiseXlsx(db, dateStr) {
-    const rows = getItemwiseScreenRows(currentRows);
+  function getClientwiseScreenRows(rows) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
+    const f = getClientFilterState();
+    return buildGroupedExportRows(groupClientRows(rows), {
+      itemMatches: (r, g) => clientItemMatches(r, g, f),
+      totalsPass: (t) => clientTotalsPass(t, f),
+      sum: sumClientItems,
+      expanded: expandedClientGroups,
+      totalNums: (t) => [t.opening, t.openingV, t.receipt, t.receiptV, t.issue, t.issueV, t.closing, t.closingV, t.incoming, t.incomingV],
+      itemNums: (r) => [r.openingStockKg, r.openingValue, r.receiptKg, r.receiptValue, r.issueKg, r.issueValue,
+        r.closingStockKg, r.closingValue, r.incomingStockKg, r.incomingValue]
+    });
+  }
+
+  const kgValHeader = (first, cols) => [first, ...cols.flatMap((c) => [`${c} (KG)`, `${c} (₹)`])];
+  const ITEMWISE_EXPORT_HEADER = kgValHeader('Item Group / Item', ['Opening', 'In', 'Out', 'Closing', 'Incoming']);
+  const CLIENTWISE_EXPORT_HEADER = kgValHeader('Client / Item', ['Opening', 'Receipt', 'Issue', 'Closing', 'Incoming']);
+
+  const JSZIP_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+  let jsZipPromise = null;
+  function loadJsZip() {
+    if (window.JSZip) return Promise.resolve(window.JSZip);
+    if (!jsZipPromise) {
+      jsZipPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = JSZIP_URL;
+        script.onload = () => (window.JSZip ? resolve(window.JSZip) : reject(new Error('JSZip missing')));
+        script.onerror = () => reject(new Error('Could not load JSZip'));
+        document.head.appendChild(script);
+      }).catch((err) => {
+        jsZipPromise = null;
+        throw err;
+      });
+    }
+    return jsZipPromise;
+  }
+
+  /**
+   * Excel shows + (closed) or − (open) from a 'collapsed' flag on the group row itself.
+   * ExcelJS can't set that flag, so it is written straight into the sheet XML here.
+   */
+  async function markCollapsedGroups(buffer, groupRowNos) {
+    const JSZip = await loadJsZip();
+    const zip = await JSZip.loadAsync(buffer);
+    const path = 'xl/worksheets/sheet1.xml';
+    const xml = await zip.file(path).async('string');
+    const fixed = xml.replace(/<row r="(\d+)"([^>]*?)(\/?)>/g, (m, n, attrs, selfClose) => {
+      let a = attrs.replace(/\s*collapsed="(1|true)"/g, '');
+      if (groupRowNos.has(Number(n))) a += ' collapsed="1"';
+      return `<row r="${n}"${a}${selfClose}>`;
+    });
+    zip.file(path, fixed);
+    return zip.generateAsync({ type: 'arraybuffer', compression: 'DEFLATE' });
+  }
+
+  /** Writes grouped rows to .xlsx with Excel's own +/− grouping (items sit under their group row). */
+  async function exportGroupedXlsx({ rows, header, sheetName, fileBase, groupWord }) {
     if (!rows) {
       setStatus('No rows to export.', true);
       return;
     }
-    const fileBase = `inventory-itemwise-${db}-${dateStr}`;
     const groupCount = rows.filter((r) => r.type === 'group').length;
     const itemCount = rows.filter((r) => r.type === 'item').length;
-    const doneMsg = `Exported ${groupCount} item group(s)${itemCount ? ` and ${itemCount} item(s) from opened groups` : ''} (itemwise).`;
+    const doneMsg = `Exported ${groupCount} ${groupWord}(s) with ${itemCount} item(s). In Excel, click + / − beside a ${groupWord} to open or close it.`;
     setStatus('Preparing Excel...');
     let ExcelJS;
     try {
       ExcelJS = await loadExcelJs();
     } catch (err) {
-      // Plain CSV fallback so the export still works if the Excel library can't load
-      const lines = [ITEMWISE_EXPORT_HEADER.map(toCsvCell).join(',')];
+      // Plain CSV fallback (no +/− grouping) if the Excel library can't load
+      const lines = [header.map(toCsvCell).join(',')];
       rows.forEach((r) => {
         const cells = r.cells.slice();
         if (r.type === 'item') cells[0] = `    ${cells[0]}`;
         lines.push(cells.map(toCsvCell).join(','));
       });
       downloadCsvFile(`${fileBase}.csv`, lines.join('\r\n'));
-      setStatus(`${doneMsg} Saved as CSV (Excel library could not load).`, true);
+      setStatus(`Exported as CSV without +/− grouping (Excel library could not load).`, true);
       return;
     }
 
     const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet('Itemwise', { views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }] });
-    ws.columns = [{ width: 48 }, ...ITEMWISE_EXPORT_HEADER.slice(1).map(() => ({ width: 15 }))];
-    const headRow = ws.addRow(ITEMWISE_EXPORT_HEADER);
+    const ws = wb.addWorksheet(sheetName, {
+      views: [{ state: 'frozen', xSplit: 1, ySplit: 1 }],
+      // put the +/− button on the group row (above its items), not below
+      properties: { outlineLevelRow: 1, outlineProperties: { summaryBelow: false, summaryRight: false } }
+    });
+    ws.columns = [{ width: 48 }, ...header.slice(1).map(() => ({ width: 15 }))];
+    const headRow = ws.addRow(header);
     headRow.font = { bold: true };
     headRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     headRow.eachCell((cell) => {
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9E1F2' } };
     });
 
+    const collapsedGroupRows = new Set();
+    let prevGroupRowNo = 0;
     rows.forEach((r) => {
       const row = ws.addRow(r.cells);
-      for (let c = 2; c <= ITEMWISE_EXPORT_HEADER.length; c += 1) {
+      for (let c = 2; c <= header.length; c += 1) {
         // even columns are KG, odd columns are rupees
         row.getCell(c).numFmt = c % 2 === 0 ? '#,##0' : '"₹"#,##0';
       }
@@ -1362,8 +1413,12 @@
         row.eachCell((cell) => {
           cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF2F2F2' } };
         });
+        prevGroupRowNo = row.number;
       } else if (r.type === 'item') {
+        row.outlineLevel = 1;
+        row.hidden = Boolean(r.hidden);
         row.getCell(1).alignment = { indent: 2 };
+        if (r.hidden && prevGroupRowNo) collapsedGroupRows.add(prevGroupRowNo);
       } else {
         row.font = { bold: true };
         row.eachCell((cell) => {
@@ -1372,7 +1427,13 @@
       }
     });
 
-    const buffer = await wb.xlsx.writeBuffer();
+    let buffer = await wb.xlsx.writeBuffer();
+    try {
+      buffer = await markCollapsedGroups(buffer, collapsedGroupRows);
+    } catch (err) {
+      // file still opens with items hidden; only the +/− sign may start as −
+      console.warn('Could not mark collapsed groups:', err);
+    }
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1385,37 +1446,18 @@
     setStatus(doneMsg);
   }
 
-  function getFilteredClientExportRows(rows) {
-    if (!Array.isArray(rows) || rows.length === 0) return [];
-    const f = getClientFilterState();
-    const grouped = groupClientRows(rows);
-    const out = [];
-    grouped.forEach((g) => {
-      const visibleItems = g.items.filter((r) => clientItemMatches(r, g, f));
-      if (visibleItems.length === 0) return;
-      const totals = sumClientItems(visibleItems);
-      if (!clientTotalsPass(totals, f)) return;
-      visibleItems.forEach((r) => {
-        out.push({
-          clientName: g.key,
-          itemName: r.itemName || '',
-          openingStockKg: r.openingStockKg,
-          receiptKg: r.receiptKg,
-          issueKg: r.issueKg,
-          closingStockKg: r.closingStockKg,
-          incomingStockKg: r.incomingStockKg
-        });
-      });
-    });
-    return out;
-  }
-
   function exportCurrentTabToExcel() {
     const db = String(els.database?.value || 'KOL').trim().toUpperCase();
     const dateStr = new Date().toISOString().slice(0, 10);
 
     if (activeTab === 'itemwise') {
-      exportItemwiseXlsx(db, dateStr).catch((err) => {
+      exportGroupedXlsx({
+        rows: getItemwiseScreenRows(currentRows),
+        header: ITEMWISE_EXPORT_HEADER,
+        sheetName: 'Itemwise',
+        fileBase: `inventory-itemwise-${db}-${dateStr}`,
+        groupWord: 'item group'
+      }).catch((err) => {
         console.error('Itemwise export error:', err);
         setStatus(`Export failed: ${err?.message || err}`, true);
       });
@@ -1423,20 +1465,16 @@
     }
 
     if (activeTab === 'clientwise') {
-      const rows = getFilteredClientExportRows(currentClientRows);
-      if (!rows.length) {
-        setStatus('No rows to export.', true);
-        return;
-      }
-      const header = ['Client', 'Item Name', 'Opening (KG)', 'Receipt (KG)', 'Issue (KG)', 'Closing (KG)', 'Incoming (KG)'];
-      const lines = [header.map(toCsvCell).join(',')];
-      rows.forEach((r) => {
-        lines.push(
-          [r.clientName, r.itemName, r.openingStockKg, r.receiptKg, r.issueKg, r.closingStockKg, r.incomingStockKg].map(toCsvCell).join(',')
-        );
+      exportGroupedXlsx({
+        rows: getClientwiseScreenRows(currentClientRows),
+        header: CLIENTWISE_EXPORT_HEADER,
+        sheetName: 'Clientwise',
+        fileBase: `inventory-clientwise-${db}-${dateStr}`,
+        groupWord: 'client'
+      }).catch((err) => {
+        console.error('Clientwise export error:', err);
+        setStatus(`Export failed: ${err?.message || err}`, true);
       });
-      downloadCsvFile(`inventory-clientwise-${db}-${dateStr}.csv`, lines.join('\r\n'));
-      setStatus(`Exported ${rows.length} row(s) (clientwise).`);
       return;
     }
 
