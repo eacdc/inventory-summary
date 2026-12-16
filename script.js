@@ -1319,9 +1319,15 @@
     });
   }
 
-  const kgValHeader = (first, cols) => [first, ...cols.flatMap((c) => [`${c} (KG)`, `${c} (₹)`])];
-  const ITEMWISE_EXPORT_HEADER = kgValHeader('Item Group / Item', ['Opening', 'In', 'Out', 'Closing', 'Incoming']);
-  const CLIENTWISE_EXPORT_HEADER = kgValHeader('Client / Item', ['Opening', 'Receipt', 'Issue', 'Closing', 'Incoming']);
+  const ITEMWISE_EXPORT_HEADER = ['Item Group / Item', 'Opening', 'In', 'Out', 'Closing', 'Incoming'];
+  const CLIENTWISE_EXPORT_HEADER = ['Client / Item', 'Opening', 'Receipt', 'Issue', 'Closing', 'Incoming'];
+
+  /** [label, kg1, val1, kg2, val2, ...] -> [label, '2,705 (₹3.74 L)', ...], the same text as the screen. */
+  function toScreenCells(cells) {
+    const out = [cells[0]];
+    for (let i = 1; i < cells.length; i += 2) out.push(`${fmt(cells[i])} (${fmtVal(cells[i + 1])})`);
+    return out;
+  }
 
   const JSZIP_URL = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
   let jsZipPromise = null;
@@ -1368,7 +1374,7 @@
     }
     const groupCount = rows.filter((r) => r.type === 'group').length;
     const itemCount = rows.filter((r) => r.type === 'item').length;
-    const doneMsg = `Exported ${groupCount} ${groupWord}(s) with ${itemCount} item(s). In Excel, click + / − beside a ${groupWord} to open or close it.`;
+    const doneMsg = `Exported ${groupCount} ${groupWord}(s) with ${itemCount} item(s). In Excel, click + / − beside each ${groupWord} to open or close it.`;
     setStatus('Preparing Excel...');
     let ExcelJS;
     try {
@@ -1377,7 +1383,7 @@
       // Plain CSV fallback (no +/− grouping) if the Excel library can't load
       const lines = [header.map(toCsvCell).join(',')];
       rows.forEach((r) => {
-        const cells = r.cells.slice();
+        const cells = toScreenCells(r.cells);
         if (r.type === 'item') cells[0] = `    ${cells[0]}`;
         lines.push(cells.map(toCsvCell).join(','));
       });
@@ -1392,7 +1398,7 @@
       // put the +/− button on the group row (above its items), not below
       properties: { outlineLevelRow: 1, outlineProperties: { summaryBelow: false, summaryRight: false } }
     });
-    ws.columns = [{ width: 48 }, ...header.slice(1).map(() => ({ width: 15 }))];
+    ws.columns = [{ width: 48 }, ...header.slice(1).map(() => ({ width: 24 }))];
     const headRow = ws.addRow(header);
     headRow.font = { bold: true };
     headRow.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
@@ -1403,10 +1409,9 @@
     const collapsedGroupRows = new Set();
     let prevGroupRowNo = 0;
     rows.forEach((r) => {
-      const row = ws.addRow(r.cells);
+      const row = ws.addRow(toScreenCells(r.cells));
       for (let c = 2; c <= header.length; c += 1) {
-        // even columns are KG, odd columns are rupees
-        row.getCell(c).numFmt = c % 2 === 0 ? '#,##0' : '"₹"#,##0';
+        row.getCell(c).alignment = { horizontal: 'right' };
       }
       if (r.type === 'group') {
         row.font = { bold: true };
