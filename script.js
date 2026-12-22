@@ -122,7 +122,8 @@
       unit: document.getElementById('filter-jw-unit'),
       excess: document.getElementById('filter-jw-excess'),
       varPct: document.getElementById('filter-jw-varpct'),
-      issuedCost: document.getElementById('filter-jw-issuedcost')
+      issuedCost: document.getElementById('filter-jw-issuedcost'),
+      cumulativeCost: document.getElementById('filter-jw-cumulativecost')
     }
   };
 
@@ -1640,6 +1641,7 @@
         'Excess/(Short)',
         'Var %',
         'Issued Cost',
+        'Cumulative Cost',
         'Job Required',
         'Job Cumulative Issued'
       ];
@@ -1662,6 +1664,7 @@
             r.excessShort,
             r.varPct,
             r.issuedCost,
+            r.cumulativeCost,
             jobwiseJobFigure(r, 'jobRequiredQty', 'requiredQty'),
             jobwiseJobFigure(r, 'jobCumulativeIssued', 'cumulativeIssued')
           ]
@@ -2902,7 +2905,7 @@
     }
   }
 
-  const JOBWISE_COLSPAN = 15;
+  const JOBWISE_COLSPAN = 16;
 
   function fmtDec(v, digits) {
     const d = digits == null ? 3 : digits;
@@ -2935,7 +2938,8 @@
       unit: String(f.unit?.value || '').trim().toLowerCase(),
       excess: f.excess?.value ?? '',
       varPct: f.varPct?.value ?? '',
-      issuedCost: f.issuedCost?.value ?? ''
+      issuedCost: f.issuedCost?.value ?? '',
+      cumulativeCost: f.cumulativeCost?.value ?? ''
     };
   }
 
@@ -2956,7 +2960,8 @@
       textIncludes(r.unit, f.unit) &&
       numMinPass(r.excessShort, f.excess) &&
       numMinPass(r.varPct, f.varPct) &&
-      numMinPass(r.issuedCost, f.issuedCost)
+      numMinPass(r.issuedCost, f.issuedCost) &&
+      numMinPass(r.cumulativeCost, f.cumulativeCost)
     );
   }
 
@@ -2989,11 +2994,14 @@
   function sumJobwiseRows(rows, level) {
     const list = rows || [];
     const useJob = level !== 'component';
+    const isOneJob = level === 'job' || level === 'component';
     let requiredQty = 0;
     let issuedQty = 0;
     let openingIssued = 0;
     let cumulativeIssued = 0;
     let issuedCost = 0;
+    let cumulativeCost = 0;
+    let lastDate = '';
     let hasRequired = false;
     let hasOpening = false;
     let hasCumulative = false;
@@ -3002,6 +3010,7 @@
       const req = num(useJob ? jobwiseJobFigure(r, 'jobRequiredQty', 'requiredQty') : r.requiredQty);
       const open = num(useJob ? jobwiseJobFigure(r, 'jobOpeningIssued', 'openingIssued') : r.openingIssued);
       const cum = num(useJob ? jobwiseJobFigure(r, 'jobCumulativeIssued', 'cumulativeIssued') : r.cumulativeIssued);
+      const cumCost = num(useJob ? jobwiseJobFigure(r, 'jobCumulativeCost', 'cumulativeCost') : r.cumulativeCost);
       if (!hasRequired || req > requiredQty) {
         requiredQty = req;
         hasRequired = true;
@@ -3010,8 +3019,14 @@
         openingIssued = open;
         hasOpening = true;
       }
-      if (!hasCumulative || cum > cumulativeIssued) {
+      // One job or component: take its latest row. (MAX would keep the figure from before a return to store.)
+      // Date groups span jobs and keep MAX.
+      const date = String(r.issueDate || '');
+      const takeRow = isOneJob ? date >= lastDate : cum > cumulativeIssued;
+      if (!hasCumulative || takeRow) {
         cumulativeIssued = cum;
+        cumulativeCost = cumCost;
+        lastDate = date;
         hasCumulative = true;
       }
       issuedQty += num(r.issuedQty);
@@ -3020,12 +3035,12 @@
 
     // A job or component is one running total, so its opening is what was drawn before the group's first row.
     // (MAX(Opening) would be the opening of its last item row.) Date groups span jobs and keep MAX.
-    if (level === 'job' || level === 'component') openingIssued = cumulativeIssued - issuedQty;
+    if (isOneJob) openingIssued = Math.round((cumulativeIssued - issuedQty) * 1000) / 1000 || 0;
 
-    // Group Excess/(Short) = MAX(Cumulative Issued) − MAX(Required as per Job)
+    // Group Excess/(Short) = group Cumulative Issued − MAX(Required as per Job)
     const excessShort = cumulativeIssued - requiredQty;
 
-    return { requiredQty, issuedQty, openingIssued, cumulativeIssued, excessShort, issuedCost };
+    return { requiredQty, issuedQty, openingIssued, cumulativeIssued, excessShort, issuedCost, cumulativeCost };
   }
 
   /** Group Var % from group Excess: Excess / MAX(Required) × 100 */
@@ -3070,6 +3085,7 @@
         <td class="numeric">${fmtDec(r.excessShort)}</td>
         <td class="numeric">${fmtDec(r.varPct, 1)}</td>
         <td class="numeric">${fmtDec(r.issuedCost, 2)}</td>
+        <td class="numeric">${fmtDec(r.cumulativeCost, 2)}</td>
       </tr>
     `;
   }
@@ -3099,6 +3115,7 @@
         <td class="numeric">${fmtDec(totals.excessShort)}</td>
         <td class="numeric jobwise-var">${varText}</td>
         <td class="numeric">${fmtDec(totals.issuedCost, 2)}</td>
+        <td class="numeric">${fmtDec(totals.cumulativeCost, 2)}</td>
       </tr>
     `;
   }

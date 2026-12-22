@@ -409,7 +409,8 @@
                   <th class="sticky-header">Unit</th>
                   <th class="sticky-header">Excess/(Short)</th>
                   <th class="sticky-header">Var %</th>
-                  <th class="sticky-header">Issued Cost</th>
+                  <th class="sticky-header" title="Cost of this row's issue only">Issued Cost</th>
+                  <th class="sticky-header" title="Cost of everything in Cumulative Issued">Cumulative Cost</th>
                 </tr>
                 <tr class="filter-row">
                   <th class="sticky-filter"><input type="search" id="filter-jw-date" class="filter-input filter-text" placeholder="Filter…" autocomplete="off"></th>
@@ -427,11 +428,12 @@
                   <th class="sticky-filter"><input type="number" step="any" id="filter-jw-excess" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
                   <th class="sticky-filter"><input type="number" step="any" id="filter-jw-varpct" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
                   <th class="sticky-filter"><input type="number" step="any" id="filter-jw-issuedcost" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
+                  <th class="sticky-filter"><input type="number" step="any" id="filter-jw-cumulativecost" class="filter-input filter-num" placeholder="Min" inputmode="decimal"></th>
                 </tr>
               </thead>
               <tbody id="jobwise-body">
                 <tr>
-                  <td colspan="15" class="empty">Load to view jobwise issued (job issue register).</td>
+                  <td colspan="16" class="empty">Load to view jobwise issued (job issue register).</td>
                 </tr>
               </tbody>
             </table>
