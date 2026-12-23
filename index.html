@@ -283,7 +283,7 @@
 
         <div id="stock-buffer-panel" class="hidden">
           <!-- <p class="stock-buffer-intro">
-            Calls <code>dbo.GetItemDetailsWithBufferTotal_Manu</code>: <code>@Quality</code>, <code>@GSM</code>, <code>@SizeW</code> (deckle), optional <code>@SizeL</code> (blank → NULL). <code>@CompanyID</code> is always <strong>2</strong> on the server.
+            Calls <code>dbo.GetItemDetailsWithBufferTotal_Manu_v5</code>: <code>@Quality</code>, <code>@GSM</code>, <code>@SizeW</code> (deckle), optional <code>@SizeL</code> (blank → NULL = any length). <code>@CompanyID</code> is always <strong>2</strong> on the server.
           </p> -->
           <form id="stock-buffer-search-form" class="stock-buffer-form toolbar" action="#" method="get">
             <label>
@@ -292,7 +292,7 @@
             </label>
             <label>
               Size L (optional)
-              <input id="stock-buffer-sizel" type="number" step="any" min="0" inputmode="decimal" placeholder="blank = NULL">
+              <input id="stock-buffer-sizel" type="number" step="any" min="0" inputmode="decimal" placeholder="blank = any length">
             </label>
             <label>
               GSM (required)
@@ -319,13 +319,14 @@
                   <th class="sticky-header">Stock unit</th>
                   <th class="sticky-header">Stock</th>
                   <th class="sticky-header">Free stock</th>
+                  <th class="sticky-header">Warehouse</th>
                   <th class="sticky-header">Client name</th>
                   <th class="sticky-header">Stock type</th>
                 </tr>
               </thead>
               <tbody id="stock-buffer-body">
                 <tr>
-                  <td colspan="13" class="empty">Enter deckle, GSM, and quality, then click Search.</td>
+                  <td colspan="14" class="empty">Enter deckle, GSM, and quality, then click Search.</td>
                 </tr>
               </tbody>
             </table>

@@ -194,6 +194,7 @@
     'stockUnit',
     'stock',
     'freeStock',
+    'warehouse',
     'clientName',
     'stockType'
   ];
@@ -994,6 +995,7 @@
     'PurchaseUnit',
     'PhysicalStockSU',
     'StockUnit',
+    'Warehouse',
     'GSM',
     'ClientRef',
     'TopSalesExecutive',
@@ -1549,6 +1551,7 @@
         'Stock unit',
         'Stock',
         'Free stock',
+        'Warehouse',
         'Client name',
         'Stock type'
       ];
@@ -3599,7 +3602,7 @@
     const list = Array.isArray(rows) ? rows : [];
     if (!list.length) {
       els.stockBufferBody.innerHTML =
-        '<tr><td colspan="13" class="empty">No rows to show. Run a search from the fields above.</td></tr>';
+        '<tr><td colspan="14" class="empty">No rows to show. Run a search from the fields above.</td></tr>';
       return;
     }
     els.stockBufferBody.innerHTML = list
